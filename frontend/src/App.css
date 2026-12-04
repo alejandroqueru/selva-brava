@@ -190,8 +190,12 @@
 
 .lobby__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
   gap: 1rem;
+}
+
+.lobby__grid > .card {
+  min-width: 0;
 }
 
 .payouts {
@@ -208,9 +212,16 @@
   padding-bottom: 0.4rem;
 }
 
+.payouts th:last-child,
+.payouts td:last-child {
+  text-align: right;
+}
+
 .payouts td {
-  padding: 0.15rem 0;
+  padding: 0.2rem 0;
   border-bottom: 1px dashed #2f5a3688;
+  white-space: nowrap;
+  font-size: 1.15rem;
 }
 
 .payouts tr.highlight td {
@@ -236,10 +247,15 @@
   flex: 0 0 auto;
 }
 
+.legend li > canvas {
+  width: auto;
+}
+
 .legend li div {
   display: flex;
   flex-direction: column;
   line-height: 1.05;
+  min-width: 0;
 }
 
 .legend small {
@@ -248,7 +264,14 @@
 
 .legend--animals {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.6rem 1rem;
+}
+
+.legend__icon {
+  flex: 0 0 64px;
+  display: flex;
+  justify-content: center;
 }
 
 .board {
@@ -262,11 +285,17 @@
 
 .board li {
   display: grid;
-  grid-template-columns: 2.2rem 1fr auto auto;
-  gap: 0.5rem;
+  grid-template-columns: 2.2rem minmax(0, 1fr) auto auto;
+  gap: 0.75rem;
   align-items: center;
   background: #00000044;
-  padding: 0.15rem 0.5rem;
+  padding: 0.3rem 0.6rem;
+  white-space: nowrap;
+}
+
+.board li a {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .board li.me {
@@ -289,7 +318,10 @@
 
 .screen {
   position: relative;
-  width: 100%;
+  /* Cabe completa en la ventana sin hacer scroll. */
+  width: min(100%, calc((100vh - 230px) * 16 / 9));
+  min-width: min(100%, 320px);
+  margin: 0 auto;
   aspect-ratio: 16 / 9;
   border: 4px solid #14110f;
   box-shadow: 6px 6px 0 #000000aa;
@@ -303,6 +335,25 @@
   height: 100%;
   display: block;
   outline: none;
+  object-fit: contain;
+}
+
+/* Pantalla expandida: ocupa toda la ventana (y pantalla completa si se puede). */
+.stage--expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: #050b06;
+  padding: 0.5rem;
+}
+
+.stage--expanded .screen {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  aspect-ratio: auto;
+  border: none;
+  box-shadow: none;
 }
 
 .stage__foot {
@@ -486,4 +537,9 @@
   * {
     animation: none !important;
   }
+}
+
+.stage__actions {
+  display: flex;
+  gap: 0.5rem;
 }

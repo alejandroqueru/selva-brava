@@ -125,7 +125,9 @@ export function Lobby(p: Props) {
           <ul className="legend">
             {FOODS.map((f) => (
               <li key={f.id}>
-                <SpriteIcon name={f.id} scale={3} />
+                <span className="legend__icon">
+                  <SpriteIcon name={f.id} scale={3} />
+                </span>
                 <div>
                   <b>{f.name}</b>
                   <small>{f.effect}</small>
@@ -140,7 +142,9 @@ export function Lobby(p: Props) {
           <ul className="legend legend--animals">
             {[...ANIMALS, JAGUAR].map((a) => (
               <li key={a.id}>
-                <SpriteIcon name={a.id} scale={3} />
+                <span className="legend__icon">
+                  <SpriteIcon name={a.id} scale={3} />
+                </span>
                 <div>
                   <b>{a.name}</b>
                   <small>{a.behavior === 'boss' ? 'Jefe cada 5 rondas' : `Desde la ronda ${a.from}`}</small>
