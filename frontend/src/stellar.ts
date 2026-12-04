@@ -1,8 +1,13 @@
 import {
   Account,
   Address,
+  Asset,
   BASE_FEE,
   Contract,
+  Keypair,
+  Operation,
+  StrKey,
+  Transaction,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -10,10 +15,31 @@ import {
   xdr,
 } from '@stellar/stellar-sdk'
 import { StellarWalletsKit } from '@creit.tech/stellar-wallets-kit/sdk'
-import { CONTRACT_ID, NETWORK_PASSPHRASE, READ_ACCOUNT, RPC_URL } from './config'
+import {
+  CONTRACT_ID,
+  FRIENDBOT_URL,
+  NETWORK_PASSPHRASE,
+  READ_ACCOUNT,
+  RPC_URL,
+  STROOPS,
+  WALLET_TOPUP_XLM,
+  WALLET_WASM_HASH,
+} from './config'
+import type { WalletCandidate } from 'passkey-kit'
+import {
+  connectPasskey,
+  createWalletCarrier,
+  finishWalletCreation,
+  gasKeypair,
+  passkeySession,
+  signEntryWithPasskey,
+  type PasskeySession,
+} from './passkey'
 
 export const server = new rpc.Server(RPC_URL)
 const contract = new Contract(CONTRACT_ID)
+const nativeSac = new Contract(Asset.native().contractId(NETWORK_PASSPHRASE))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export interface Expedition {
   seed: string
@@ -89,6 +115,9 @@ function toGameError(raw: unknown): GameError {
   if (/balance|insufficient|underfunded/i.test(text)) {
     return new GameError('No tenés suficiente XLM de Testnet. Fondeá tu cuenta con Friendbot.')
   }
+  if (/NotAllowedError|not allowed|timed out/i.test(text)) {
+    return new GameError('🔑 Passkey cancelado o se acabó el tiempo. Intentalo de nuevo.')
+  }
   if (/reject|declin|cancel|denied|closed/i.test(text)) {
     return new GameError('Firma cancelada en la wallet.')
   }
@@ -109,12 +138,18 @@ function normalize<T>(value: unknown): T {
   ) as T
 }
 
+const i128 = (n: bigint) => nativeToScVal(n, { type: 'i128' })
+
 async function read<T>(method: string, ...args: xdr.ScVal[]): Promise<T> {
+  return readFrom<T>(contract, method, ...args)
+}
+
+async function readFrom<T>(target: Contract, method: string, ...args: xdr.ScVal[]): Promise<T> {
   const tx = new TransactionBuilder(new Account(READ_ACCOUNT, '0'), {
     fee: BASE_FEE,
     networkPassphrase: NETWORK_PASSPHRASE,
   })
-    .addOperation(contract.call(method, ...args))
+    .addOperation(target.call(method, ...args))
     .setTimeout(30)
     .build()
   const sim = await server.simulateTransaction(tx)
@@ -129,8 +164,104 @@ export const getPlayer = (p: string) => read<PlayerStats>('get_player', addr(p))
 export const getLeaderboard = () => read<BraveEntry[]>('leaderboard')
 export const getStats = () => read<GlobalStats>('stats')
 
+export const getXlmBalance = (a: string) => readFrom<number>(nativeSac, 'balance', addr(a))
+
 export async function getLatestLedger(): Promise<number> {
   return (await server.getLatestLedger()).sequence
+}
+
+type Status = ((s: string) => void) | undefined
+
+function buildTx(account: Account, op: xdr.Operation): Transaction {
+  return new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
+    .addOperation(op)
+    .setTimeout(60)
+    .build()
+}
+
+async function prepare(tx: Transaction): Promise<Transaction> {
+  const sim = await server.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim)) throw sim.error
+  const res = sim.transactionData.build().resources
+  const fee = Math.ceil(Number(sim.minResourceFee) * 1.25) + 10_000
+  sim.transactionData
+    .setResources(Math.ceil(res.instructions * 1.2), res.diskReadBytes, res.writeBytes + 64)
+    .setResourceFee(fee)
+  sim.minResourceFee = String(fee)
+  return rpc.assembleTransaction(tx, sim).build()
+}
+
+async function submit<T>(signedXdr: string, onStatus: Status): Promise<{ value: T; hash: string }> {
+  onStatus?.('Enviando a Testnet…')
+  const sent = await server.sendTransaction(TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE))
+  if (sent.status === 'ERROR') {
+    throw new Error('La red rechazó la transacción. Revisá tu saldo de XLM en Testnet.')
+  }
+  onStatus?.('Esperando confirmación…')
+  const final = await server.pollTransaction(sent.hash, {
+    attempts: 30,
+    sleepStrategy: () => 1000,
+  })
+  if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    throw new Error(`La transacción falló (${final.status}). Hash: ${sent.hash}`)
+  }
+  const value = final.returnValue ? scValToNative(final.returnValue) : null
+  return { value: normalize<T>(value), hash: sent.hash }
+}
+
+async function ensureGas(onStatus: Status): Promise<Keypair> {
+  const gas = gasKeypair()
+  try {
+    await server.getAccount(gas.publicKey())
+    return gas
+  } catch {
+    onStatus?.('Preparando la cuenta que paga las comisiones (Friendbot)…')
+  }
+  const res = await fetch(`${FRIENDBOT_URL}?addr=${gas.publicKey()}`)
+  if (!res.ok && res.status !== 400) throw new Error('Friendbot no respondió. Intentalo en un momento.')
+  for (let i = 0; i < 15; i++) {
+    try {
+      await server.getAccount(gas.publicKey())
+      return gas
+    } catch {
+      await sleep(1000)
+    }
+  }
+  throw new Error('No se pudo fondear la cuenta de comisiones con Friendbot.')
+}
+
+async function sendAsGas<T>(op: xdr.Operation, gas: Keypair, onStatus: Status) {
+  onStatus?.('Preparando transacción…')
+  const prepared = await prepare(buildTx(await server.getAccount(gas.publicKey()), op))
+  prepared.sign(gas)
+  return submit<T>(prepared.toXDR(), onStatus)
+}
+
+function authAddress(entry: xdr.SorobanAuthorizationEntry): string | null {
+  const creds = entry.credentials
+  if (creds.type !== 'sorobanCredentialsAddress' && creds.type !== 'sorobanCredentialsAddressV2') return null
+  return Address.fromScAddress(creds.value.address).toString()
+}
+
+async function invokeWithPasskey<T>(session: PasskeySession, op: xdr.Operation, onStatus: Status) {
+  const gas = await ensureGas(onStatus)
+  onStatus?.('Preparando transacción…')
+  const tx = buildTx(await server.getAccount(gas.publicKey()), op)
+  const sim = await server.simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim)) throw sim.error
+  const expiration = (await getLatestLedger()) + 120
+  const auth: xdr.SorobanAuthorizationEntry[] = []
+  for (const entry of sim.result?.auth ?? []) {
+    if (authAddress(entry) !== session.contractId) {
+      auth.push(entry)
+      continue
+    }
+    onStatus?.('🔑 Confirmá con tu passkey (huella, cara o PIN)…')
+    const signed = await signEntryWithPasskey(session, entry.toXDR('base64'), expiration)
+    auth.push(xdr.SorobanAuthorizationEntry.fromXDR(signed, 'base64'))
+  }
+  const { func } = tx.operations[0] as Operation.InvokeHostFunction
+  return sendAsGas<T>(Operation.invokeHostFunction({ func, auth }), gas, onStatus)
 }
 
 async function invoke<T>(
@@ -140,51 +271,89 @@ async function invoke<T>(
   onStatus?: (s: string) => void,
 ): Promise<{ value: T; hash: string }> {
   try {
+    const op = contract.call(method, ...args)
+    if (StrKey.isValidContract(source)) {
+      const session = passkeySession()
+      if (!session || session.contractId !== source) throw new Error('Volvé a entrar con tu passkey.')
+      return await invokeWithPasskey<T>(session, op, onStatus)
+    }
+
     onStatus?.('Preparando transacción…')
-    const account = await server.getAccount(source)
-    const tx = new TransactionBuilder(account, {
-      fee: BASE_FEE,
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(contract.call(method, ...args))
-      .setTimeout(60)
-      .build()
-
-    const sim = await server.simulateTransaction(tx)
-    if (rpc.Api.isSimulationError(sim)) throw sim.error
-
-    const res = sim.transactionData.build().resources
-    const fee = Math.ceil(Number(sim.minResourceFee) * 1.25) + 10_000
-    sim.transactionData
-      .setResources(Math.ceil(res.instructions * 1.2), res.diskReadBytes, res.writeBytes + 64)
-      .setResourceFee(fee)
-    sim.minResourceFee = String(fee)
-    const prepared = rpc.assembleTransaction(tx, sim).build()
+    const prepared = await prepare(buildTx(await server.getAccount(source), op))
 
     onStatus?.('Firmá en tu wallet…')
     const { signedTxXdr } = await StellarWalletsKit.signTransaction(prepared.toXDR(), {
       networkPassphrase: NETWORK_PASSPHRASE,
       address: source,
     })
+    return await submit<T>(signedTxXdr, onStatus)
+  } catch (e) {
+    throw toGameError(e)
+  }
+}
 
-    onStatus?.('Enviando a Testnet…')
-    const sent = await server.sendTransaction(
-      TransactionBuilder.fromXDR(signedTxXdr, NETWORK_PASSPHRASE),
-    )
-    if (sent.status === 'ERROR') {
-      throw new Error('La red rechazó la transacción. Revisá tu saldo de XLM en Testnet.')
+export async function fundPasskeyWallet(contractId: string, onStatus?: Status) {
+  try {
+    let gas = await ensureGas(onStatus)
+    const gasBalance = await getXlmBalance(gas.publicKey()).catch(() => 0)
+    if (gasBalance < (WALLET_TOPUP_XLM + 5) * STROOPS) {
+      localStorage.removeItem('selva:gas')
+      gas = await ensureGas(onStatus)
     }
+    onStatus?.(`Cargando ${WALLET_TOPUP_XLM} XLM de prueba a tu wallet…`)
+    const op = nativeSac.call('transfer', addr(gas.publicKey()), addr(contractId), i128(BigInt(WALLET_TOPUP_XLM * STROOPS)))
+    return await sendAsGas<null>(op, gas, onStatus)
+  } catch (e) {
+    throw toGameError(e)
+  }
+}
 
-    onStatus?.('Esperando confirmación…')
-    const final = await server.pollTransaction(sent.hash, {
-      attempts: 30,
-      sleepStrategy: () => 1000,
-    })
-    if (final.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-      throw new Error(`La transacción falló (${final.status}). Hash: ${sent.hash}`)
+async function findWalletBirth(contractId: string): Promise<WalletCandidate | null> {
+  const filters: rpc.Api.EventFilter[] = [{ type: 'contract', contractIds: [contractId] }]
+  const { oldestLedger } = await server.getHealth()
+  let res = await server.getEvents({ startLedger: oldestLedger + 1, filters, limit: 1 })
+  for (let page = 0; page < 30; page++) {
+    const first = res.events[0]
+    if (first?.txHash) {
+      return {
+        contractId,
+        birthWasmHash: WALLET_WASM_HASH,
+        creationTransactionHash: first.txHash,
+        creationLedger: first.ledger,
+      }
     }
-    const value = final.returnValue ? scValToNative(final.returnValue) : null
-    return { value: normalize<T>(value), hash: sent.hash }
+    const scanned = res.cursor ? Number(BigInt(res.cursor.split('-')[0]) >> 32n) : Infinity
+    if (scanned >= res.latestLedger) return null
+    res = await server.getEvents({ cursor: res.cursor, filters, limit: 1 })
+  }
+  return null
+}
+
+export async function loginWithPasskey(): Promise<PasskeySession> {
+  try {
+    return await connectPasskey(findWalletBirth)
+  } catch (e) {
+    const msg = (e as Error)?.message ?? ''
+    if (/resolve a wallet|incomplete or stale/i.test(msg)) {
+      throw new GameError('No encontramos una wallet para ese passkey. Si es nuevo, creá tu wallet primero.')
+    }
+    throw toGameError(e)
+  }
+}
+
+export async function createPasskeyWallet(user: string, onStatus?: Status): Promise<PasskeySession> {
+  try {
+    const gas = await ensureGas(onStatus)
+    onStatus?.('🔑 Creá tu passkey (huella, cara o PIN)…')
+    const created = await createWalletCarrier(user)
+    onStatus?.('Creando tu smart wallet en Testnet…')
+    const carrier = TransactionBuilder.fromXDR(created.signedTx, NETWORK_PASSPHRASE) as Transaction
+    const { func, auth } = carrier.operations[0] as Operation.InvokeHostFunction
+    const { hash } = await sendAsGas<null>(Operation.invokeHostFunction({ func, auth: auth ?? [] }), gas, onStatus)
+    onStatus?.('Verificando tu wallet…')
+    const session = await finishWalletCreation(created, hash)
+    await fundPasskeyWallet(session.contractId, onStatus)
+    return session
   } catch (e) {
     throw toGameError(e)
   }

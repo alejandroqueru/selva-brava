@@ -9,6 +9,10 @@ export const NETWORK_PASSPHRASE = Networks.TESTNET
 
 export const READ_ACCOUNT = 'GDYFVNZE4GRNWBUY6MRR6ZWBXGSGXUFYYMLFX2VILY6H33PZ5IEMCFM4'
 
+export const WALLET_WASM_HASH = '97ce047884106b1c6c3bb40b8973cc48db1c4dad95c9e20462bf2c701daa764e'
+export const FRIENDBOT_URL = 'https://friendbot.stellar.org'
+export const WALLET_TOPUP_XLM = 100
+
 export const EXPLORER = 'https://stellar.expert/explorer/testnet'
 export const SECONDS_PER_LEDGER = 5
 export const STROOPS = 10_000_000
