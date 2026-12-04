@@ -1,21 +1,329 @@
 #![cfg(test)]
+extern crate std;
 
 use super::*;
-use soroban_sdk::{vec, Env, String};
+use crate::storage::{BOARD_BUMP, DAY_IN_LEDGERS, INSTANCE_BUMP, PLAYER_BUMP};
+use crate::types::DataKey;
+use soroban_sdk::{
+    testutils::{
+        storage::{Instance as _, Persistent as _, Temporary as _},
+        Address as _, Ledger,
+    },
+    token::{StellarAssetClient, TokenClient},
+    Address, Env,
+};
+
+const FEE: i128 = 10_000_000; // 1 XLM
+const POOL: i128 = 1_000 * FEE;
+
+struct T {
+    env: Env,
+    game: SelvaClient<'static>,
+    xlm: TokenClient<'static>,
+    mint: StellarAssetClient<'static>,
+}
+
+fn setup() -> T {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| {
+        l.sequence_number = 1_000;
+        l.min_temp_entry_ttl = 16;
+        l.min_persistent_entry_ttl = 4_096;
+        l.max_entry_ttl = 200 * DAY_IN_LEDGERS;
+    });
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+    let xlm = TokenClient::new(&env, &sac.address());
+    let mint = StellarAssetClient::new(&env, &sac.address());
+    let id = env.register(Selva, (&admin, &sac.address(), FEE));
+    let game = SelvaClient::new(&env, &id);
+
+    mint.mint(&admin, &POOL);
+    game.fund(&admin, &POOL);
+    T { env, game, xlm, mint }
+}
+
+fn player(t: &T) -> Address {
+    let p = Address::generate(&t.env);
+    t.mint.mint(&p, &(100 * FEE));
+    p
+}
+
+fn advance(t: &T, ledgers: u32) {
+    t.env.ledger().with_mut(|l| l.sequence_number += ledgers);
+}
+
+// --------------------------------------------------------------- reglas
 
 #[test]
-fn test() {
-    let env = Env::default();
-    let contract_id = env.register(Contract, ());
-    let client = ContractClient::new(&env, &contract_id);
+fn multiplier_is_progressive() {
+    assert_eq!(multiplier_bps(0, 0), 0);
+    assert_eq!(multiplier_bps(2, 0), 0);
+    assert_eq!(multiplier_bps(3, 0), 1_050);
+    assert_eq!(multiplier_bps(10, 0), 11_200);
+    assert_eq!(multiplier_bps(30, 0), 67_200);
+    let mut last = 0;
+    for r in 3..=MAX_ROUNDS {
+        let m = multiplier_bps(r, 0);
+        assert!(m > last, "más rondas => más premio");
+        last = m;
+    }
+}
 
-    let words = client.hello(&String::from_str(&env, "Dev"));
-    assert_eq!(
-        words,
-        vec![
-            &env,
-            String::from_str(&env, "Hello"),
-            String::from_str(&env, "Dev"),
-        ]
-    );
+#[test]
+fn tamales_add_five_percent_each() {
+    assert_eq!(multiplier_bps(10, 1), 11_200 * 105 / 100);
+    assert_eq!(multiplier_bps(10, 10), 11_200 * 150 / 100);
+}
+
+#[test]
+fn enter_charges_fee_and_opens_expedition() {
+    let t = setup();
+    let p = player(&t);
+    let exp = t.game.enter(&p);
+    assert_eq!(t.xlm.balance(&p), 99 * FEE);
+    assert_eq!(t.game.pool(), POOL + FEE);
+    assert_eq!(exp.entry_fee, FEE);
+    assert_eq!(exp.started_at, 1_000);
+    assert_eq!(exp.expires_at, 1_000 + EXPEDITION_TTL);
+    assert_eq!(t.game.get_expedition(&p), Some(exp));
+    assert_eq!(t.game.get_player(&p).expeditions, 1);
+    assert_eq!(t.game.stats().total_collected, FEE);
+}
+
+#[test]
+fn cannot_enter_twice() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    assert_eq!(t.game.try_enter(&p), Err(Ok(Error::ExpeditionInProgress)));
+}
+
+#[test]
+fn seeds_differ_between_expeditions() {
+    let t = setup();
+    let a = t.game.enter(&player(&t));
+    let b = t.game.enter(&player(&t));
+    assert_ne!(a.seed, b.seed);
+}
+
+#[test]
+fn claim_pays_by_rounds_and_tamales() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, 12 * MIN_LEDGERS_PER_ROUND);
+    let res = t.game.claim(&p, &12, &4);
+    let expected = FEE * multiplier_bps(12, 4) as i128 / 10_000;
+    assert_eq!(res.reward, expected);
+    assert!(!res.capped);
+    assert_eq!(t.xlm.balance(&p), 99 * FEE + expected);
+    assert_eq!(t.game.get_expedition(&p), None);
+
+    let s = t.game.get_player(&p);
+    assert_eq!(s.best_rounds, 12);
+    assert_eq!(s.total_won, expected);
+    assert_eq!(s.total_tamales, 4);
+}
+
+#[test]
+fn few_rounds_pay_nothing_but_close_expedition() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, 20);
+    let res = t.game.claim(&p, &2, &0);
+    assert_eq!(res.reward, 0);
+    assert_eq!(t.xlm.balance(&p), 99 * FEE);
+    assert_eq!(t.game.get_expedition(&p), None);
+    // Puede volver a entrar.
+    t.game.enter(&p);
+}
+
+#[test]
+fn claim_without_expedition_fails() {
+    let t = setup();
+    let p = player(&t);
+    assert_eq!(t.game.try_claim(&p, &1, &0), Err(Ok(Error::NoExpedition)));
+}
+
+#[test]
+fn anti_cheat_rounds_need_time() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, 10 * MIN_LEDGERS_PER_ROUND - 1);
+    assert_eq!(t.game.try_claim(&p, &10, &0), Err(Ok(Error::TooFast)));
+    advance(&t, 1);
+    assert!(t.game.try_claim(&p, &10, &0).is_ok());
+}
+
+#[test]
+fn rejects_impossible_rounds_and_tamales() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, 500);
+    assert_eq!(t.game.try_claim(&p, &(MAX_ROUNDS + 1), &0), Err(Ok(Error::InvalidRounds)));
+    assert_eq!(t.game.try_claim(&p, &5, &6), Err(Ok(Error::InvalidTamales)));
+    assert_eq!(t.game.try_claim(&p, &20, &11), Err(Ok(Error::InvalidTamales)));
+}
+
+#[test]
+fn payout_is_capped_to_half_the_pool() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+    let xlm = TokenClient::new(&env, &sac.address());
+    let mint = StellarAssetClient::new(&env, &sac.address());
+    let id = env.register(Selva, (&admin, &sac.address(), FEE));
+    let game = SelvaClient::new(&env, &id);
+
+    let p = Address::generate(&env);
+    mint.mint(&p, &FEE);
+    game.enter(&p); // pozo = 1 XLM
+    env.ledger().with_mut(|l| l.sequence_number += 30 * MIN_LEDGERS_PER_ROUND);
+    let res = game.claim(&p, &30, &10);
+    assert!(res.capped);
+    assert_eq!(res.reward, FEE / 2);
+    assert_eq!(xlm.balance(&p), FEE / 2);
+}
+
+#[test]
+fn leaderboard_sorted_unique_and_capped() {
+    let t = setup();
+    let players: std::vec::Vec<Address> = (0..BOARD_SIZE + 3).map(|_| player(&t)).collect();
+    for (i, p) in players.iter().enumerate() {
+        t.game.enter(p);
+        advance(&t, 200);
+        t.game.claim(p, &((i as u32 % 25) + 1), &0);
+    }
+    // El primero mejora: no se duplica.
+    let first = &players[0];
+    t.game.enter(first);
+    advance(&t, 200);
+    t.game.claim(first, &28, &0);
+
+    let board = t.game.leaderboard();
+    assert_eq!(board.len(), BOARD_SIZE);
+    assert_eq!(board.get(0).unwrap().player, *first);
+    let mut seen = std::vec::Vec::new();
+    let mut last = u32::MAX;
+    for e in board.iter() {
+        assert!(e.rounds <= last);
+        last = e.rounds;
+        assert!(!seen.contains(&e.player));
+        seen.push(e.player.clone());
+    }
+}
+
+#[test]
+fn preview_matches_formula() {
+    let t = setup();
+    assert_eq!(t.game.preview(&10, &0), FEE * 11_200 / 10_000);
+    assert_eq!(t.game.preview(&99, &99), FEE * multiplier_bps(30, 10) as i128 / 10_000);
+}
+
+#[test]
+fn admin_can_change_fee() {
+    let t = setup();
+    t.game.set_entry_fee(&(2 * FEE));
+    let p = player(&t);
+    let exp = t.game.enter(&p);
+    assert_eq!(exp.entry_fee, 2 * FEE);
+    assert_eq!(t.xlm.balance(&p), 98 * FEE);
+}
+
+// ------------------------------------------------------------------ TTL
+
+#[test]
+fn expedition_lives_in_temporary_storage_for_one_hour() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    let ttl = t.env.as_contract(&t.game.address, || {
+        t.env.storage().temporary().get_ttl(&DataKey::Expedition(p.clone()))
+    });
+    assert_eq!(ttl, EXPEDITION_TTL);
+}
+
+#[test]
+fn expired_expedition_forfeits_entry_to_pool() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, EXPEDITION_TTL + 1);
+    assert_eq!(t.game.get_expedition(&p), None);
+    assert_eq!(t.game.try_claim(&p, &10, &0), Err(Ok(Error::NoExpedition)));
+    assert_eq!(t.game.pool(), POOL + FEE, "la entrada quedó en el pozo");
+    // El historial persiste y puede volver a entrar.
+    assert_eq!(t.game.get_player(&p).expeditions, 1);
+    t.game.enter(&p);
+}
+
+#[test]
+fn player_and_board_use_long_persistent_ttl() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, 50);
+    t.game.claim(&p, &5, &1);
+    t.env.as_contract(&t.game.address, || {
+        let s = t.env.storage().persistent();
+        assert!(s.get_ttl(&DataKey::Player(p.clone())) >= PLAYER_BUMP - 50);
+        assert_eq!(s.get_ttl(&DataKey::Leaderboard), BOARD_BUMP);
+    });
+}
+
+#[test]
+fn player_ttl_only_extends_below_threshold() {
+    let t = setup();
+    let p = player(&t);
+    let ttl = || {
+        t.env.as_contract(&t.game.address, || {
+            t.env.storage().persistent().get_ttl(&DataKey::Player(p.clone()))
+        })
+    };
+    t.game.enter(&p);
+    t.game.claim(&p, &0, &0);
+    assert_eq!(ttl(), PLAYER_BUMP);
+
+    advance(&t, 20 * DAY_IN_LEDGERS);
+    t.game.enter(&p);
+    t.game.claim(&p, &0, &0);
+    assert_eq!(ttl(), PLAYER_BUMP - 20 * DAY_IN_LEDGERS, "40 días > umbral: no se paga extensión");
+
+    advance(&t, 20 * DAY_IN_LEDGERS);
+    t.game.enter(&p);
+    assert_eq!(ttl(), PLAYER_BUMP, "20 días < umbral: se renueva");
+}
+
+#[test]
+fn entering_keeps_leaderboard_and_instance_alive() {
+    let t = setup();
+    let p = player(&t);
+    t.game.enter(&p);
+    advance(&t, 50);
+    t.game.claim(&p, &6, &0);
+    let board_ttl = || {
+        t.env.as_contract(&t.game.address, || {
+            t.env.storage().persistent().get_ttl(&DataKey::Leaderboard)
+        })
+    };
+    let instance_ttl = || t.env.as_contract(&t.game.address, || t.env.storage().instance().get_ttl());
+
+    // Día 25: alguien entra. La instancia se renueva; la tabla (65 días) aún no.
+    advance(&t, 25 * DAY_IN_LEDGERS);
+    t.game.enter(&player(&t));
+    assert_eq!(instance_ttl(), INSTANCE_BUMP);
+    assert_eq!(board_ttl(), BOARD_BUMP - 25 * DAY_IN_LEDGERS);
+
+    // Día 50: a la tabla le quedan 40 días (< umbral de 60) y se renueva
+    // aunque nadie la haya mejorado.
+    advance(&t, 25 * DAY_IN_LEDGERS);
+    t.game.enter(&player(&t));
+    assert_eq!(board_ttl(), BOARD_BUMP);
+    assert_eq!(t.game.leaderboard().len(), 1);
 }
