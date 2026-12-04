@@ -934,6 +934,10 @@ export class Game {
         const bob = this.moving ? Math.round(Math.sin(now * 14)) : 0
         shadow(ctx, sx(this.px), sy(this.py) + 8, 5)
         drawSprite(ctx, this.sp.player, sx(this.px), sy(this.py) + bob, { flip: this.faceX < 0 })
+        if (this.levels.machete > 0 && this.slashes.length === 0) {
+          const side = this.faceX < 0 ? -1 : 1
+          drawHeld(ctx, this.sp.machete, sx(this.px) + side * 5, sy(this.py) + 2 + bob, side > 0 ? 1.15 : Math.PI - 1.15)
+        }
       },
     })
     drawables.sort((a, b) => a.y - b.y).forEach((d) => d.fn())
@@ -952,6 +956,8 @@ export class Game {
           )
         }
       }
+      const swing = s.angle - 1 + 2 * (1 - s.life / 0.16)
+      drawHeld(ctx, this.sp.machete, sx(this.px) + Math.cos(swing) * 3, sy(this.py) + 2 + Math.sin(swing) * 3, swing)
     }
 
     for (const s of this.shots) drawSprite(ctx, this.sp.jocote, sx(s.x), sy(s.y))
@@ -1050,6 +1056,14 @@ function pixelCircle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
     const w = Math.round(Math.sqrt(r * r - y * y))
     ctx.fillRect(Math.round(cx - w), Math.round(cy + y), w * 2, 1)
   }
+}
+
+function drawHeld(ctx: CanvasRenderingContext2D, s: Sprite, x: number, y: number, angle: number) {
+  ctx.save()
+  ctx.translate(Math.round(x), Math.round(y))
+  ctx.rotate(angle + Math.PI / 4)
+  ctx.drawImage(s.img, 0, -s.h)
+  ctx.restore()
 }
 
 function shadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number) {

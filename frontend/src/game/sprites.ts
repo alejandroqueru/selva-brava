@@ -26,6 +26,9 @@ const PALETTE: Record<string, string> = {
   p: '#f29bb0',
   u: '#2fb5d8',
   v: '#7ad957',
+  e: '#d4ecf2',
+  E: '#7fa6b3',
+  z: '#b02a22',
 }
 
 export type SpriteName =
@@ -50,6 +53,8 @@ export type SpriteName =
   | 'bombeta'
   | 'fruta'
   | 'heart'
+  | 'machete'
+  | 'cacique'
 
 const ART: Record<SpriteName, string[]> = {
   player: [
@@ -251,6 +256,40 @@ const ART: Record<SpriteName, string[]> = {
   bombeta: ['..y.', '.y..', 'rrr.', 'rwr.', 'rrr.'],
   fruta: ['.g.', 'yyy', 'yYy', '.y.'],
   heart: ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'],
+  machete: [
+    '..........wll.',
+    '.........wlllc',
+    '........wllccC',
+    '.......wllccC.',
+    '......wllccC..',
+    '.....wlccCC...',
+    '....wlccC.....',
+    '...wlcCC......',
+    '..kkcC........',
+    '.kNnk.........',
+    '.Nyn..........',
+    'Nnn...........',
+    'Nn............',
+  ],
+  cacique: [
+    '..zzz..',
+    '..ryr..',
+    '..EwE..',
+    '..EwE..',
+    '..EwE..',
+    '.EweeE.',
+    'EweeeeE',
+    'EweeeeE',
+    'zrrrrrz',
+    'zryyyrz',
+    'zrywyrz',
+    'zrywyrz',
+    'zrwwwrz',
+    'zrrrrrz',
+    'EweeeeE',
+    'EweeeeE',
+    '.EEEEE.',
+  ],
 }
 
 export interface Sprite {

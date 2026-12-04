@@ -74,12 +74,12 @@ export interface UpgradeDef {
 }
 
 export const UPGRADES: UpgradeDef[] = [
-  { id: 'machete', name: 'Machete', icon: '🗡️', max: 5, describe: (l) => (l === 0 ? 'Machetazo automático al más cercano' : `Más alcance y daño${l + 1 >= 3 ? ', corta a ambos lados' : ''}`) },
+  { id: 'machete', name: 'Machete', icon: '🗡️', sprite: 'machete', max: 5, describe: (l) => (l === 0 ? 'Machetazo automático al más cercano' : `Más alcance y daño${l + 1 >= 3 ? ', corta a ambos lados' : ''}`) },
   { id: 'honda', name: 'Honda de jocotes', icon: '🪀', sprite: 'jocoteIcon', max: 5, describe: (l) => (l === 0 ? 'Dispara al animal más cercano' : `+1 jocote por tiro${l + 1 >= 4 ? ', atraviesan' : ''}`) },
   { id: 'bombetas', name: 'Bombetas', icon: '🧨', max: 5, describe: (l) => (l === 0 ? 'Revientan y espantan en área' : 'Más seguido y más grandes') },
   { id: 'chile', name: 'Aura de chile', icon: '🌶️', max: 5, describe: (l) => (l === 0 ? 'Pica a todo lo que se acerque' : 'Más radio y más picante') },
   { id: 'botas', name: 'Chancletas', icon: '🩴', max: 5, describe: () => '+12 % velocidad' },
-  { id: 'corazon', name: 'Cachique', icon: '❤️', max: 5, describe: () => '+20 vida máxima y te cura' },
+  { id: 'corazon', name: 'Cachique', icon: '❤️', sprite: 'cacique', max: 5, describe: () => '+20 vida máxima y te cura' },
   { id: 'sombrero', name: 'Chonete', icon: '👒', max: 5, describe: () => '−10 % daño recibido' },
   { id: 'iman', name: 'Agarrado', icon: '🤲', max: 3, describe: () => 'Agarrás comida de más lejos' },
 ]

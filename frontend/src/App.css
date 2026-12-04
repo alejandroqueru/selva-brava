@@ -488,6 +488,10 @@
 
 .choice__icon {
   font-size: 2rem;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .choice__name {
