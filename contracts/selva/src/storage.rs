@@ -1,0 +1,114 @@
+//! Estrategia de TTL.
+//!
+//! | Dato              | Storage    | TTL                         | Por qué |
+//! |-------------------|------------|-----------------------------|---------|
+//! | Config, Global    | instance   | 30 días, renovado al jugar  | El contrato debe vivir mientras se use |
+//! | Expedition        | temporary  | 720 ledgers (~1 h), fijo    | Plazo para jugar y cobrar; si expira, la entrada queda en el pozo |
+//! | Player            | persistent | 60 días, renovado al jugar  | Historial valioso, pero sin renta eterna para inactivos |
+//! | Leaderboard       | persistent | 90 días, renovado al entrar | Dato compartido más importante |
+
+use soroban_sdk::{Address, Env, Vec};
+
+use crate::types::{BraveEntry, Config, DataKey, Expedition, GlobalStats, PlayerStats};
+
+pub const DAY_IN_LEDGERS: u32 = 17_280;
+
+pub const INSTANCE_BUMP: u32 = 30 * DAY_IN_LEDGERS;
+pub const INSTANCE_THRESHOLD: u32 = INSTANCE_BUMP - DAY_IN_LEDGERS;
+
+pub const PLAYER_BUMP: u32 = 60 * DAY_IN_LEDGERS;
+pub const PLAYER_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
+
+pub const BOARD_BUMP: u32 = 90 * DAY_IN_LEDGERS;
+pub const BOARD_THRESHOLD: u32 = 60 * DAY_IN_LEDGERS;
+
+/// Plazo de una expedición: 720 ledgers ≈ 1 hora. NO se renueva: es un
+/// límite duro para jugar y cobrar.
+pub const EXPEDITION_TTL: u32 = 720;
+
+pub const BOARD_SIZE: u32 = 10;
+
+// ---------------------------------------------------------------- instance
+
+pub fn extend_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_BUMP);
+}
+
+pub fn get_config(env: &Env) -> Config {
+    env.storage().instance().get(&DataKey::Config).unwrap()
+}
+
+pub fn set_config(env: &Env, config: &Config) {
+    env.storage().instance().set(&DataKey::Config, config);
+}
+
+pub fn get_global(env: &Env) -> GlobalStats {
+    env.storage()
+        .instance()
+        .get(&DataKey::Global)
+        .unwrap_or_default()
+}
+
+pub fn set_global(env: &Env, stats: &GlobalStats) {
+    env.storage().instance().set(&DataKey::Global, stats);
+}
+
+// --------------------------------------------------------------- temporary
+
+pub fn get_expedition(env: &Env, player: &Address) -> Option<Expedition> {
+    env.storage()
+        .temporary()
+        .get(&DataKey::Expedition(player.clone()))
+}
+
+pub fn set_expedition(env: &Env, player: &Address, exp: &Expedition) {
+    let key = DataKey::Expedition(player.clone());
+    let storage = env.storage().temporary();
+    storage.set(&key, exp);
+    storage.extend_ttl(&key, EXPEDITION_TTL, EXPEDITION_TTL);
+}
+
+pub fn remove_expedition(env: &Env, player: &Address) {
+    env.storage()
+        .temporary()
+        .remove(&DataKey::Expedition(player.clone()));
+}
+
+// -------------------------------------------------------------- persistent
+
+pub fn get_player(env: &Env, player: &Address) -> PlayerStats {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Player(player.clone()))
+        .unwrap_or_default()
+}
+
+pub fn set_player(env: &Env, player: &Address, stats: &PlayerStats) {
+    let key = DataKey::Player(player.clone());
+    let storage = env.storage().persistent();
+    storage.set(&key, stats);
+    storage.extend_ttl(&key, PLAYER_THRESHOLD, PLAYER_BUMP);
+}
+
+pub fn get_board(env: &Env) -> Vec<BraveEntry> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::Leaderboard)
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn set_board(env: &Env, board: &Vec<BraveEntry>) {
+    let storage = env.storage().persistent();
+    storage.set(&DataKey::Leaderboard, board);
+    storage.extend_ttl(&DataKey::Leaderboard, BOARD_THRESHOLD, BOARD_BUMP);
+}
+
+/// Mantiene viva la tabla aunque nadie la mejore: se llama en cada entrada.
+pub fn touch_board(env: &Env) {
+    let storage = env.storage().persistent();
+    if storage.has(&DataKey::Leaderboard) {
+        storage.extend_ttl(&DataKey::Leaderboard, BOARD_THRESHOLD, BOARD_BUMP);
+    }
+}
