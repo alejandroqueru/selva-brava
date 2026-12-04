@@ -22,8 +22,9 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
    - **Honda de jocotes**: dispara jocotes al más cercano.
    - 🧨 **Bombetas** y 🌶️ **aura de chile**: se desbloquean como mejoras.
 4. Cada ronda dura **30 s**. Al superarla elegís una mejora entre 3: armas, 🩴 **chancletas** (+12 % velocidad), ❤️ **cachique** (+20 vida máxima), 👒 **chonete** (−10 % daño) o 🤲 **agarrado** (agarrás comida de más lejos).
-5. **Cada 5 rondas llega el 🐆 jaguar**, el jefe. De noche (ronda 18 en adelante) salen las luciérnagas.
-6. **Cuando caés o te rendís, cobrás.** El contrato te paga según las rondas superadas.
+5. **Cada 5 rondas llega el 🐆 jaguar**, el jefe. En las demás rondas, desde la 2, arrancás rodeado por una **manada** que entra desde todos lados. De noche (ronda 18 en adelante) salen las luciérnagas.
+6. **El mapa es infinito.** Se genera por pedazos a partir de la semilla de la expedición: potreros con cercas, vacas, casitas de adobe y bananos; campo abierto; selva espesa; caminos de lastre con **carretas típicas** pintadas y puentes de madera; y **lagos** con nenúfares. En el agua todo va más lento… menos el cocodrilo, que nada más rápido. Los animales que dejás muy atrás vuelven a aparecer cerca.
+7. **Cuando caés o te rendís, cobrás.** El contrato te paga según las rondas superadas.
 
 También hay un modo **🎮 Practicar gratis** sin wallet, para que cualquiera pruebe el juego.
 
@@ -39,7 +40,7 @@ También hay un modo **🎮 Practicar gratis** sin wallet, para que cualquiera p
 | Lapa roja | Ronda 5 | Vuela en curvas |
 | Mono congo | Ronda 6 | Te tira frutas desde lejos (¡AUUU!) |
 | Danta | Ronda 8 | Tanque lento y resistente |
-| Cocodrilo del Tárcoles | Ronda 12 | Tanque que pega duro |
+| Cocodrilo del Tárcoles | Ronda 12 | Tanque que pega duro; en los lagos es más rápido |
 | 🐆 **Jaguar** | Cada 5 rondas | Jefe: acecha y se abalanza |
 
 ### 🍽️ Comidas típicas (bonificadores)
