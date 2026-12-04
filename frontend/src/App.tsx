@@ -1,24 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
-import { CONTRACT_ID, EXPLORER, MIN_LEDGERS_PER_ROUND, SECONDS_PER_LEDGER, countedTamales } from './config'
+import {
+  CONTRACT_ID,
+  EXPLORER,
+  MIN_LEDGERS_PER_ROUND,
+  SECONDS_PER_LEDGER,
+  STROOPS,
+  countedTamales,
+  fmtXlm,
+} from './config'
 import { Game, type GameSummary, type Hud as HudState } from './game/engine'
 import type { UpgradeDef, UpgradeId } from './game/data'
 import { randomSeed } from './game/rng'
 import {
   claim,
+  createPasskeyWallet,
   enter,
+  fundPasskeyWallet,
   getConfig,
   getExpedition,
   getLatestLedger,
   getLeaderboard,
   getPlayer,
   getPool,
+  getXlmBalance,
+  loginWithPasskey,
   type BraveEntry,
   type ClaimResult,
   type Expedition,
   type PlayerStats,
 } from './stellar'
 import { connectWallet, disconnectWallet, networkWarning, restoreWallet } from './wallet'
+import { forgetPasskey, passkeySession } from './passkey'
 import { Lobby } from './components/Lobby'
 import { Hud } from './components/Hud'
 import { UpgradeModal } from './components/UpgradeModal'
@@ -31,6 +44,8 @@ type Mode = { paid: boolean; seed: string }
 
 export default function App() {
   const [address, setAddress] = useState<string | null>(null)
+  const [isPasskey, setIsPasskey] = useState(false)
+  const [balance, setBalance] = useState<number | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [entryStroops, setEntryStroops] = useState(10_000_000)
   const [pool, setPool] = useState<number | null>(null)
@@ -65,16 +80,20 @@ export default function App() {
   }, [])
 
   const refreshPlayer = useCallback(async (a: string) => {
-    const [e, s] = await Promise.all([getExpedition(a), getPlayer(a)])
+    const [e, s, b] = await Promise.all([getExpedition(a), getPlayer(a), getXlmBalance(a).catch(() => null)])
     setExpedition(e)
     setPlayer(s)
+    setBalance(b)
   }, [])
 
   useEffect(() => {
     refreshPublic().catch(() => {})
-    restoreWallet().then((a) => {
-      if (a) onConnected(a)
-    })
+    const session = passkeySession()
+    if (session) onConnected(session.contractId, true)
+    else
+      restoreWallet().then((a) => {
+        if (a) onConnected(a)
+      })
     const poll = () =>
       getLatestLedger()
         .then((seq) => setLedger({ seq, at: Date.now() }))
@@ -93,11 +112,44 @@ export default function App() {
       ? Math.max(0, (expedition.expires_at - ledger.seq) * SECONDS_PER_LEDGER - Math.floor((now - ledger.at) / 1000))
       : null
 
-  async function onConnected(a: string) {
+  async function onConnected(a: string, passkey = false) {
     setAddress(a)
-    setWarning(await networkWarning())
+    setIsPasskey(passkey)
+    setWarning(passkey ? null : await networkWarning())
     refreshPlayer(a).catch((e) => setError(e.message))
   }
+
+  async function withBusy(label: string, fn: () => Promise<void>) {
+    setError(null)
+    setBusy(label)
+    try {
+      await fn()
+    } catch (e) {
+      const msg = (e as Error)?.message
+      if (msg) setError(msg)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const registerPasskey = (name: string) =>
+    withBusy('Preparando tu wallet…', async () => {
+      const session = await createPasskeyWallet(name, setBusy)
+      await onConnected(session.contractId, true)
+    })
+
+  const loginPasskey = () =>
+    withBusy('🔑 Elegí tu passkey…', async () => {
+      const session = await loginWithPasskey()
+      await onConnected(session.contractId, true)
+    })
+
+  const topUp = () =>
+    withBusy('Cargando XLM…', async () => {
+      if (!address) return
+      await fundPasskeyWallet(address, setBusy)
+      await refreshPlayer(address)
+    })
 
   async function connect() {
     try {
@@ -110,8 +162,11 @@ export default function App() {
   }
 
   async function disconnect() {
-    await disconnectWallet()
+    if (isPasskey) forgetPasskey()
+    else await disconnectWallet()
     setAddress(null)
+    setIsPasskey(false)
+    setBalance(null)
     setPlayer(null)
     setExpedition(null)
   }
@@ -241,9 +296,17 @@ export default function App() {
         </button>
         <div className="top__actions">
           {address ? (
-            <button className="btn btn--small mono" onClick={disconnect} title="Desconectar">
-              🟢 {short(address)}
-            </button>
+            <>
+              {balance !== null && <span className="balance mono">{fmtXlm(balance / STROOPS)} XLM</span>}
+              {isPasskey && !mode && (
+                <button className="btn btn--small" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
+                  ➕ XLM
+                </button>
+              )}
+              <button className="btn btn--small mono" onClick={disconnect} title="Desconectar">
+                {isPasskey ? '🔑' : '🟢'} {short(address)}
+              </button>
+            </>
           ) : (
             <button className="btn btn--small btn--primary" onClick={connect}>
               Conectar wallet
@@ -265,6 +328,8 @@ export default function App() {
           busy={busy}
           error={error}
           onConnect={connect}
+          onPasskeyCreate={registerPasskey}
+          onPasskeyLogin={loginPasskey}
           onEnter={onEnter}
           onResume={() => expedition && launch({ paid: true, seed: expedition.seed })}
           onCloseExpedition={() => doClaim(0, 0)}

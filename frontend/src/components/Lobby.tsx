@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { ANIMALS, FOODS, JAGUAR } from '../game/data'
-import { EXPLORER, fmtXlm, multiplierBps, STROOPS } from '../config'
+import { EXPLORER, fmtXlm, multiplierBps, STROOPS, WALLET_TOPUP_XLM } from '../config'
 import type { BraveEntry, Expedition, PlayerStats } from '../stellar'
 import { SpriteIcon } from './SpriteIcon'
 
@@ -17,6 +18,8 @@ interface Props {
   busy: string | null
   error: string | null
   onConnect: () => void
+  onPasskeyCreate: (name: string) => void
+  onPasskeyLogin: () => void
   onEnter: () => void
   onResume: () => void
   onCloseExpedition: () => void
@@ -25,6 +28,7 @@ interface Props {
 
 export function Lobby(p: Props) {
   const fee = p.entryStroops / STROOPS
+  const [name, setName] = useState('')
   const mm = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
   return (
@@ -58,13 +62,42 @@ export function Lobby(p: Props) {
         {p.error && <p className="error">{p.error}</p>}
 
         <div className="hero__actions">
-          {!p.address ? (
-            <button className="btn btn--primary btn--big" onClick={p.onConnect}>
-              🔌 Conectar wallet
-            </button>
-          ) : p.busy ? (
+          {p.busy ? (
             <div className="busy">
               <span className="spinner" /> {p.busy}
+            </div>
+          ) : !p.address ? (
+            <div className="signup">
+              <form
+                className="signup__form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  p.onPasskeyCreate(name.trim() || 'Jugador de Selva Brava')
+                }}
+              >
+                <input
+                  className="input"
+                  placeholder="Tu nombre o apodo"
+                  value={name}
+                  maxLength={32}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <button className="btn btn--primary btn--big" type="submit">
+                  🔑 Crear wallet con passkey
+                </button>
+              </form>
+              <small className="dim">
+                Sin extensiones ni frases semilla: tu huella, Face ID o PIN controla una smart wallet en
+                Stellar. Te cargamos {WALLET_TOPUP_XLM} XLM de Testnet para jugar.
+              </small>
+              <div className="signup__alt">
+                <button className="btn btn--small" onClick={p.onPasskeyLogin}>
+                  Ya tengo passkey: entrar
+                </button>
+                <button className="btn btn--small" onClick={p.onConnect}>
+                  🔌 Usar Freighter u otra wallet
+                </button>
+              </div>
             </div>
           ) : p.expedition ? (
             <>
