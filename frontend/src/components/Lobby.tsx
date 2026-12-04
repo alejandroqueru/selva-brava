@@ -77,19 +77,19 @@ export function Lobby(p: Props) {
 
   return (
     <div className="home">
-      <div className="home__main">
-        <div className="logo">
-          <div className="logo__sprites">
-            <SpriteIcon name="player" scale={5} />
-            <SpriteIcon name="machete" scale={4} />
-            <SpriteIcon name="jaguar" scale={5} />
-          </div>
-          <h1 className="logo__title">
-            SELVA <span>BRAVA</span>
-          </h1>
-          <p className="logo__sub">Survivor tico en Stellar · Testnet 🇨🇷</p>
+      <div className="logo">
+        <div className="logo__sprites">
+          <SpriteIcon name="player" scale={5} />
+          <SpriteIcon name="machete" scale={4} />
+          <SpriteIcon name="jaguar" scale={5} />
         </div>
+        <h1 className="logo__title">
+          SELVA <span>BRAVA</span>
+        </h1>
+        <p className="logo__sub">Survivor tico en Stellar · Testnet 🇨🇷</p>
+      </div>
 
+      <div className="home__play">
         {p.error && <p className="error">{p.error}</p>}
 
         <div className="modes">
@@ -135,7 +135,9 @@ export function Lobby(p: Props) {
             </button>
           </div>
         )}
+      </div>
 
+      <div className="home__info">
         <div className="tiles">
           {tiles.map((t) => (
             <button key={t.id} className={`tile tile--${t.tone}`} onClick={() => setInfo(t.id)}>
@@ -152,7 +154,9 @@ export function Lobby(p: Props) {
         <small className="hint">WASD / flechas para moverte · P o Esc pausa · F pantalla completa · las armas atacan solas</small>
       </div>
 
-      <Ranking board={p.board} address={p.address} stats={p.stats} player={p.player} />
+      <div className="home__rank">
+        <Ranking board={p.board} address={p.address} stats={p.stats} player={p.player} />
+      </div>
 
       {info && (
         <Modal

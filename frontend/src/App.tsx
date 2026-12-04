@@ -314,7 +314,7 @@ export default function App() {
         }}
       />
     )}
-    <div className="app">
+    <div className={`app ${mode ? '' : 'app--home'}`}>
       <header className="topbar">
         <button className="chip chip--brand" onClick={() => !mode && backToLobby()}>
           🌿 <span>SELVA BRAVA</span>
