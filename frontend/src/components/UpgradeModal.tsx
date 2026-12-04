@@ -1,4 +1,5 @@
 import type { UpgradeDef, UpgradeId } from '../game/data'
+import { SpriteIcon } from './SpriteIcon'
 
 interface Props {
   round: number
@@ -18,7 +19,9 @@ export function UpgradeModal({ round, choices, levels, onPick }: Props) {
             const lvl = levels[u.id]
             return (
               <button key={u.id} className="choice" onClick={() => onPick(u.id)}>
-                <span className="choice__icon">{u.icon}</span>
+                <span className="choice__icon">
+                  {u.sprite ? <SpriteIcon name={u.sprite} scale={4} title={u.name} /> : u.icon}
+                </span>
                 <span className="choice__name">{u.name}</span>
                 <span className="choice__lvl">{lvl === 0 ? 'NUEVO' : `NIVEL ${lvl} → ${lvl + 1}`}</span>
                 <span className="choice__desc">{u.describe(lvl)}</span>

@@ -77,19 +77,21 @@ export interface UpgradeDef {
   id: UpgradeId
   name: string
   icon: string
+  /** Si está, se muestra este sprite pixel art en vez del emoji. */
+  sprite?: SpriteName
   describe: (level: number) => string
   max: number
 }
 
 export const UPGRADES: UpgradeDef[] = [
   { id: 'machete', name: 'Machete', icon: '🗡️', max: 5, describe: (l) => (l === 0 ? 'Machetazo automático al más cercano' : `Más alcance y daño${l + 1 >= 3 ? ', corta a ambos lados' : ''}`) },
-  { id: 'honda', name: 'Honda de jocotes', icon: '🪀', max: 5, describe: (l) => (l === 0 ? 'Dispara al animal más cercano' : `+1 jocote por tiro${l + 1 >= 4 ? ', atraviesan' : ''}`) },
+  { id: 'honda', name: 'Honda de jocotes', icon: '🪀', sprite: 'jocoteIcon', max: 5, describe: (l) => (l === 0 ? 'Dispara al animal más cercano' : `+1 jocote por tiro${l + 1 >= 4 ? ', atraviesan' : ''}`) },
   { id: 'bombetas', name: 'Bombetas', icon: '🧨', max: 5, describe: (l) => (l === 0 ? 'Revientan y espantan en área' : 'Más seguido y más grandes') },
   { id: 'chile', name: 'Aura de chile', icon: '🌶️', max: 5, describe: (l) => (l === 0 ? 'Pica a todo lo que se acerque' : 'Más radio y más picante') },
-  { id: 'botas', name: 'Botas de hule', icon: '🥾', max: 5, describe: () => '+12 % velocidad' },
-  { id: 'corazon', name: 'Corazón tico', icon: '❤️', max: 5, describe: () => '+20 vida máxima y te cura' },
-  { id: 'sombrero', name: 'Sombrero de lona', icon: '👒', max: 5, describe: () => '−10 % daño recibido' },
-  { id: 'iman', name: 'Olfato de comida', icon: '👃', max: 3, describe: () => 'Agarrás comida de más lejos' },
+  { id: 'botas', name: 'Chancletas', icon: '🩴', max: 5, describe: () => '+12 % velocidad' },
+  { id: 'corazon', name: 'Cachique', icon: '❤️', max: 5, describe: () => '+20 vida máxima y te cura' },
+  { id: 'sombrero', name: 'Chonete', icon: '👒', max: 5, describe: () => '−10 % daño recibido' },
+  { id: 'iman', name: 'Agarrado', icon: '🤲', max: 3, describe: () => 'Agarrás comida de más lejos' },
 ]
 
 export const ROUND_SECONDS = 30

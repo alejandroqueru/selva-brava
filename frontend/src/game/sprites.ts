@@ -52,6 +52,7 @@ export type SpriteName =
   | 'pipa'
   | 'cafe'
   | 'jocote'
+  | 'jocoteIcon'
   | 'bombeta'
   | 'fruta'
   | 'heart'
@@ -240,6 +241,18 @@ const ART: Record<SpriteName, string[]> = {
     '..wwwwww..',
   ],
   jocote: ['.oo.', 'orro', 'orrx', '.xx.'],
+  jocoteIcon: [
+    '.....N..',
+    '....NG..',
+    '...GGg..',
+    '..oorr..',
+    '.oyorrr.',
+    'oyorrrrx',
+    'orrrrrrx',
+    'orrrrrxx',
+    '.rrrrxx.',
+    '..xxxx..',
+  ],
   bombeta: ['..y.', '.y..', 'rrr.', 'rwr.', 'rrr.'],
   fruta: ['.g.', 'yyy', 'yYy', '.y.'],
   heart: ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'],
