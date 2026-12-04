@@ -17,7 +17,7 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 
 1. **Conectá tu wallet** (Freighter, xBull, Lobstr, Albedo, Hana…) en **Testnet**. Si no tenés XLM, usá [Friendbot](https://lab.stellar.org/account/fund?$=network$id=testnet).
 2. **Pagá la entrada (1 XLM)**. El contrato abre tu **expedición** y genera una **semilla aleatoria on-chain** que decide el mapa, las oleadas de animales y las comidas.
-3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Tus armas atacan solas:
+3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Pantalla completa: botón **⛶ Expandir** o tecla `F`. Tus armas atacan solas:
    - 🗡️ **Machete**: machetazo automático al animal más cercano.
    - **Honda de jocotes**: dispara jocotes al más cercano.
    - 🧨 **Bombetas** y 🌶️ **aura de chile**: se desbloquean como mejoras.
