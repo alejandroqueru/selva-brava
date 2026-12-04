@@ -47,10 +47,16 @@ export default function App() {
   const [mode, setMode] = useState<Mode | null>(null)
   const [gameKey, setGameKey] = useState(0)
   const [hud, setHud] = useState<HudState | null>(null)
-  const [upgrade, setUpgrade] = useState<{ round: number; choices: UpgradeDef[]; levels: Record<UpgradeId, number> } | null>(null)
+  const [upgrade, setUpgrade] = useState<{
+    round: number
+    choices: UpgradeDef[]
+    levels: Record<UpgradeId, number>
+  } | null>(null)
   const [summary, setSummary] = useState<GameSummary | null>(null)
   const [claimed, setClaimed] = useState<{ result: ClaimResult; hash: string } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const stageRef = useRef<HTMLElement>(null)
+  const [expanded, setExpanded] = useState(false)
   const gameRef = useRef<Game | null>(null)
 
   // -------------------------------------------------------- datos on-chain
@@ -150,6 +156,35 @@ export default function App() {
   const hudRef = useRef<HudState | null>(null)
   hudRef.current = hud
 
+  // ------------------------------------------------------ pantalla grande
+
+  async function toggleExpanded() {
+    if (expanded) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+      setExpanded(false)
+    } else {
+      setExpanded(true)
+      // Pantalla completa real donde se pueda; si no (p. ej. iPhone), queda a toda la ventana.
+      await stageRef.current?.requestFullscreen?.().catch(() => {})
+    }
+    canvasRef.current?.focus()
+  }
+
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setExpanded(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'f' && mode) toggleExpanded()
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
   function pick(id: UpgradeId) {
     setUpgrade(null)
     gameRef.current?.chooseUpgrade(id)
@@ -201,6 +236,8 @@ export default function App() {
   }
 
   function backToLobby() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    setExpanded(false)
     setMode(null)
     setSummary(null)
     setClaimed(null)
@@ -249,7 +286,7 @@ export default function App() {
           onPractice={() => launch({ paid: false, seed: randomSeed().toString() })}
         />
       ) : (
-        <section className="stage">
+        <section ref={stageRef} className={`stage ${expanded ? 'stage--expanded' : ''}`}>
           {hud && (
             <Hud
               hud={hud}
@@ -262,7 +299,12 @@ export default function App() {
           <div className="screen">
             <canvas ref={canvasRef} className="pixel game-canvas" tabIndex={0} />
             {upgrade && (
-              <UpgradeModal round={hud?.round ?? upgrade.round} choices={upgrade.choices} levels={upgrade.levels} onPick={pick} />
+              <UpgradeModal
+                round={hud?.round ?? upgrade.round}
+                choices={upgrade.choices}
+                levels={upgrade.levels}
+                onPick={pick}
+              />
             )}
             {summary && (
               <GameOver
@@ -277,19 +319,27 @@ export default function App() {
               />
             )}
           </div>
-          {!summary && (
-            <div className="stage__foot">
-              <span className="dim">{mode.paid ? '💰 Expedición pagada' : '🎮 Práctica'} · semilla {mode.seed.slice(0, 8)}…</span>
-              <button
-                className="btn btn--small"
-                onClick={() => {
-                  if (confirm('¿Terminar la expedición ahora? Se cuentan las rondas ya superadas.')) gameRef.current?.surrender()
-                }}
-              >
-                🏳️ Terminar y cobrar
+          <div className="stage__foot">
+            <span className="dim">
+              {mode.paid ? '💰 Expedición pagada' : '🎮 Práctica'} · semilla {mode.seed.slice(0, 8)}…
+            </span>
+            <div className="stage__actions">
+              <button className="btn btn--small" onClick={toggleExpanded} title="Tecla F">
+                {expanded ? '🗗 Achicar' : '⛶ Expandir'}
               </button>
+              {!summary && (
+                <button
+                  className="btn btn--small"
+                  onClick={() => {
+                    if (confirm('¿Terminar la expedición ahora? Se cuentan las rondas ya superadas.'))
+                      gameRef.current?.surrender()
+                  }}
+                >
+                  🏳️ Terminar y cobrar
+                </button>
+              )}
             </div>
-          )}
+          </div>
         </section>
       )}
 
