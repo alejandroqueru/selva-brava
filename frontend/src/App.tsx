@@ -137,6 +137,7 @@ export default function App() {
       onGameOver: (s) => setSummary(s),
     })
     gameRef.current = game
+    if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game
     game.start()
     canvasRef.current.focus()
     return () => {

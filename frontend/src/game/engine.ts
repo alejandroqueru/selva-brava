@@ -162,7 +162,7 @@ export class Game {
   private buffs = { chifrijo: 0, pipa: 0, cafe: 0 }
   private levels: Record<UpgradeId, number> = {
     machete: 1,
-    honda: 0,
+    honda: 1,
     bombetas: 0,
     chile: 0,
     botas: 0,
@@ -234,6 +234,15 @@ export class Game {
     }
     this.raf = requestAnimationFrame(loop)
     this.cb.onRoundStart?.(1, false)
+  }
+
+  /** Solo para pruebas: avanza la simulación `frames` pasos de `dt` segundos. */
+  debugStep(frames: number, dt = 1 / 30, keys: string[] = []) {
+    this.keys = new Set(keys)
+    for (let i = 0; i < frames && this.state === 'playing'; i++) this.update(dt)
+    this.draw()
+    this.emitHud()
+    return { state: this.state, round: this.round, hp: this.hp, enemies: this.enemies.length, scared: this.scared, foods: this.foods.length, tamales: this.tamales }
   }
 
   destroy() {
@@ -378,13 +387,13 @@ export class Game {
   private updateSpawns(dt: number) {
     this.spawnTimer -= dt
     if (this.spawnTimer > 0) return
-    this.spawnTimer = Math.max(0.2, 1.25 - this.round * 0.045)
+    this.spawnTimer = Math.max(0.22, 1.7 - this.round * 0.06)
     if (this.enemies.length >= MAX_ENEMIES) return
 
     const pool = ANIMALS.filter((a) => a.from <= this.round)
     const def = this.rng.weighted(pool, (a) => a.weight)
     const [x, y] = this.spawnPoint()
-    const n = def.pack ? this.rng.int(def.pack[0], def.pack[1]) : 1
+    const n = def.pack ? Math.min(this.rng.int(def.pack[0], def.pack[1]), 1 + Math.ceil(this.round / 2)) : 1
     for (let i = 0; i < n; i++) {
       this.addEnemy(def, x + this.rng.range(-14, 14), y + this.rng.range(-14, 14))
     }
@@ -565,10 +574,12 @@ export class Game {
     // Machete
     this.cds.machete -= dt
     if (L.machete > 0 && this.cds.machete <= 0) {
-      this.cds.machete = (1.15 - 0.1 * L.machete) * haste
-      const range = 22 + 5 * L.machete
-      const dmg = (6 + 3 * L.machete) * power
-      const base = Math.atan2(this.faceY, this.faceX)
+      this.cds.machete = (0.95 - 0.08 * L.machete) * haste
+      const range = 28 + 5 * L.machete
+      const dmg = (10 + 4 * L.machete) * power
+      // Apunta solo al animal más cercano; si no hay, hacia donde caminás.
+      const near = this.nearest(range + 16)
+      const base = near ? Math.atan2(near.y - this.py, near.x - this.px) : Math.atan2(this.faceY, this.faceX)
       const angles = L.machete >= 3 ? [base, base + Math.PI] : [base]
       for (const ang of angles) {
         this.slashes.push({ angle: ang, range, life: 0.16 })
@@ -577,7 +588,7 @@ export class Game {
           const dy = e.y - this.py
           const d = Math.hypot(dx, dy)
           if (d > range + e.def.radius) continue
-          if (Math.abs(angleDiff(Math.atan2(dy, dx), ang)) > 1.05) continue
+          if (Math.abs(angleDiff(Math.atan2(dy, dx), ang)) > 1.35) continue
           this.hit(e, dmg, dx / (d || 1), dy / (d || 1), 10)
         }
       }
