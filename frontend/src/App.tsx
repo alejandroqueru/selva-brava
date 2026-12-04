@@ -33,6 +33,7 @@ import {
 import { connectWallet, disconnectWallet, networkWarning, restoreWallet } from './wallet'
 import { forgetPasskey, passkeySession } from './passkey'
 import { Lobby } from './components/Lobby'
+import { LobbyBackdrop } from './components/LobbyBackdrop'
 import { Hud } from './components/Hud'
 import { UpgradeModal } from './components/UpgradeModal'
 import { GameOver } from './components/GameOver'
@@ -289,6 +290,8 @@ export default function App() {
   }
 
   return (
+    <>
+    {!mode && <LobbyBackdrop />}
     <div className="app">
       <header className="top">
         <button className="brand" onClick={() => !mode && backToLobby()}>
@@ -401,5 +404,6 @@ export default function App() {
         · Hecho con Soroban para Pura Vida Bootcamp 🇨🇷
       </footer>
     </div>
+    </>
   )
 }
