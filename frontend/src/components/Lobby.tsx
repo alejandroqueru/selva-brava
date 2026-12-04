@@ -1,11 +1,36 @@
-import { useState } from 'react'
-import { ANIMALS, FOODS, JAGUAR } from '../game/data'
-import { EXPLORER, fmtXlm, multiplierBps, STROOPS, WALLET_TOPUP_XLM } from '../config'
-import type { BraveEntry, Expedition, PlayerStats } from '../stellar'
+import { useState, type ReactNode } from 'react'
+import { ANIMALS, FOODS, JAGUAR, UPGRADES, type Behavior } from '../game/data'
+import { EXPLORER, CONTRACT_ID, fmtXlm, multiplierBps, STROOPS, MAX_TAMALES } from '../config'
+import type { SpriteName } from '../game/sprites'
+import type { BraveEntry, Expedition, GlobalStats, PlayerStats } from '../stellar'
+import { Modal } from './Modal'
 import { SpriteIcon } from './SpriteIcon'
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
+const explorerLink = (a: string) => `${EXPLORER}/${a.startsWith('C') ? 'contract' : 'account'}/${a}`
 const PAYOUT_ROUNDS = [3, 5, 8, 10, 15, 20, 25, 30]
+
+const BEHAVIOR: Record<Behavior, string> = {
+  chase: 'Te persigue',
+  swarm: 'Enjambre en zigzag',
+  hop: 'Salta rapidísimo',
+  dash: 'Se prepara y se lanza',
+  fly: 'Vuela en curvas',
+  ranged: 'Te tira frutas de lejos',
+  tank: 'Tanque lento y duro',
+  boss: 'Jefe: acecha y se abalanza',
+}
+
+type Info = 'fauna' | 'comidas' | 'mejoras' | 'premios' | 'historial' | 'reglas'
+
+interface TileDef {
+  id: Info
+  name: string
+  sub: string
+  sprite: SpriteName
+  badge?: string
+  tone: string
+}
 
 interface Props {
   address: string | null
@@ -13,13 +38,12 @@ interface Props {
   pool: number | null
   board: BraveEntry[]
   player: PlayerStats | null
+  stats: GlobalStats | null
   expedition: Expedition | null
   ttlSeconds: number | null
   busy: string | null
   error: string | null
   onConnect: () => void
-  onPasskeyCreate: (name: string) => void
-  onPasskeyLogin: () => void
   onEnter: () => void
   onResume: () => void
   onCloseExpedition: () => void
@@ -27,108 +51,250 @@ interface Props {
 }
 
 export function Lobby(p: Props) {
+  const [info, setInfo] = useState<Info | null>(null)
   const fee = p.entryStroops / STROOPS
-  const [name, setName] = useState('')
+  const maxReward = (fee * multiplierBps(30, MAX_TAMALES)) / 10_000
   const mm = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-  return (
-    <div className="lobby">
-      <section className="hero card">
-        <div className="hero__art">
-          <SpriteIcon name="player" scale={5} />
-          <SpriteIcon name="jaguar" scale={5} />
-        </div>
-        <h1>SELVA BRAVA</h1>
-        <p className="tagline">
-          Sobreviví a la fauna brava de Costa Rica ronda tras ronda. Pagás la entrada, aguantás todo lo
-          que podás y cobrás más entre más rondas superés. 🇨🇷
-        </p>
+  const tiles: TileDef[] = [
+    { id: 'fauna', name: 'Fauna', sub: `${ANIMALS.length + 1} animales`, sprite: 'jaguar', badge: String(ANIMALS.length + 1), tone: 'orange' },
+    { id: 'comidas', name: 'Comidas', sub: `${FOODS.length} típicas`, sprite: 'gallopinto', badge: String(FOODS.length), tone: 'yellow' },
+    { id: 'mejoras', name: 'Mejoras', sub: 'Armas y objetos', sprite: 'machete', badge: String(UPGRADES.length), tone: 'purple' },
+    { id: 'premios', name: 'Premios', sub: `Hasta ${fmtXlm(maxReward)} XLM`, sprite: 'tamal', tone: 'gold' },
+    { id: 'historial', name: 'Mi historial', sub: p.player?.expeditions ? `${p.player.expeditions} expediciones` : 'Sin partidas', sprite: 'player', tone: 'blue' },
+    { id: 'reglas', name: 'Cómo jugar', sub: 'Reglas y TTL', sprite: 'carreta', tone: 'green' },
+  ]
 
-        <div className="hero__stats">
-          <div>
-            <small>Entrada</small>
-            <strong>{fmtXlm(fee)} XLM</strong>
+  let play: { label: string; sub: string; action: () => void }
+  if (!p.address) play = { label: 'JUGAR', sub: 'Conectá tu wallet', action: p.onConnect }
+  else if (p.expedition)
+    play = {
+      label: 'JUGAR',
+      sub: `Expedición pagada · ${p.ttlSeconds === null ? '…' : mm(p.ttlSeconds)}`,
+      action: p.onResume,
+    }
+  else play = { label: 'JUGAR', sub: `Entrada ${fmtXlm(fee)} XLM`, action: p.onEnter }
+
+  return (
+    <div className="home">
+      <div className="home__main">
+        <div className="logo">
+          <div className="logo__sprites">
+            <SpriteIcon name="player" scale={5} />
+            <SpriteIcon name="machete" scale={4} />
+            <SpriteIcon name="jaguar" scale={5} />
           </div>
-          <div>
-            <small>Pozo de premios</small>
-            <strong className="gold">{p.pool === null ? '…' : `${fmtXlm(p.pool / STROOPS)} XLM`}</strong>
-          </div>
-          <div>
-            <small>Máximo (30 rondas + 10 tamales)</small>
-            <strong>{fmtXlm((fee * multiplierBps(30, 10)) / 10_000)} XLM</strong>
-          </div>
+          <h1 className="logo__title">
+            SELVA <span>BRAVA</span>
+          </h1>
+          <p className="logo__sub">Survivor tico en Stellar · Testnet 🇨🇷</p>
         </div>
 
         {p.error && <p className="error">{p.error}</p>}
 
-        <div className="hero__actions">
-          {p.busy ? (
-            <div className="busy">
-              <span className="spinner" /> {p.busy}
-            </div>
-          ) : !p.address ? (
-            <div className="signup">
-              <form
-                className="signup__form"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  p.onPasskeyCreate(name.trim() || 'Jugador de Selva Brava')
-                }}
-              >
-                <input
-                  className="input"
-                  placeholder="Tu nombre o apodo"
-                  value={name}
-                  maxLength={32}
-                  onChange={(e) => setName(e.target.value)}
-                />
-                <button className="btn btn--primary btn--big" type="submit">
-                  🔑 Crear wallet con passkey
-                </button>
-              </form>
-              <small className="dim">
-                Sin extensiones ni frases semilla: tu huella, Face ID o PIN controla una smart wallet en
-                Stellar. Te cargamos {WALLET_TOPUP_XLM} XLM de Testnet para jugar.
-              </small>
-              <div className="signup__alt">
-                <button className="btn btn--small" onClick={p.onPasskeyLogin}>
-                  Ya tengo passkey: entrar
-                </button>
-                <button className="btn btn--small" onClick={p.onConnect}>
-                  🔌 Usar Freighter u otra wallet
-                </button>
-              </div>
-            </div>
-          ) : p.expedition ? (
-            <>
-              <p className="ok">
-                Tenés una expedición pagada. Plazo on-chain: <b>{p.ttlSeconds === null ? '…' : mm(p.ttlSeconds)}</b>
-              </p>
-              <button className="btn btn--primary btn--big" onClick={p.onResume}>
-                🌿 Jugar mi expedición
-              </button>
-              <button className="btn btn--small" onClick={p.onCloseExpedition}>
-                Cerrarla sin jugar (0 rondas)
-              </button>
-            </>
-          ) : (
-            <button className="btn btn--gold btn--big" onClick={p.onEnter}>
-              💰 Pagar {fmtXlm(fee)} XLM y entrar a la selva
-            </button>
-          )}
-          <button className="btn btn--ghost" onClick={p.onPractice}>
-            🎮 Practicar gratis
+        <div className="modes">
+          <button className="mode mode--play" onClick={play.action} disabled={!!p.busy}>
+            <span className="mode__orb">
+              <SpriteIcon name="cacique" scale={3} />
+            </span>
+            <span className="mode__text">
+              <b>{play.label}</b>
+              <small>{p.busy ? p.busy : play.sub}</small>
+            </span>
+            {p.busy && <span className="spinner" />}
           </button>
-        </div>
-        <small className="dim">
-          Moverse: WASD / flechas, o arrastrá el dedo en el celular · Pausa: P o Esc. Las armas
-          atacan solas.
-        </small>
-      </section>
 
-      <div className="lobby__grid">
-        <section className="card">
-          <h2>💰 Recompensas</h2>
+          <div className="modes__side">
+            <button className="mode mode--green" onClick={p.onPractice}>
+              <SpriteIcon name="pipa" scale={3} />
+              <span className="mode__text">
+                <b>Práctica</b>
+                <small>Gratis, sin wallet</small>
+              </span>
+              <span className="tag">GRATIS</span>
+            </button>
+            <div className="mode mode--blue mode--static">
+              <SpriteIcon name="tamal" scale={3} />
+              <span className="mode__text">
+                <b>{p.pool === null ? '…' : `${fmtXlm(p.pool / STROOPS)} XLM`}</b>
+                <small>Pozo de premios · máx {fmtXlm(maxReward)} XLM</small>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {p.expedition && !p.busy && (
+          <div className="banner">
+            <SpriteIcon name="heart" scale={3} />
+            <span>
+              <b>Tenés una expedición pagada</b>
+              <small>Plazo on-chain: {p.ttlSeconds === null ? '…' : mm(p.ttlSeconds)}. Si vence, la entrada queda en el pozo.</small>
+            </span>
+            <button className="chip" onClick={p.onCloseExpedition}>
+              Cerrar sin jugar
+            </button>
+          </div>
+        )}
+
+        <div className="tiles">
+          {tiles.map((t) => (
+            <button key={t.id} className={`tile tile--${t.tone}`} onClick={() => setInfo(t.id)}>
+              {t.badge && <span className="tile__badge">{t.badge}</span>}
+              <span className="tile__icon">
+                <SpriteIcon name={t.sprite} scale={t.sprite === 'carreta' ? 1 : 2} />
+              </span>
+              <b>{t.name}</b>
+              <small>{t.sub}</small>
+            </button>
+          ))}
+        </div>
+
+        <small className="hint">WASD / flechas para moverte · P o Esc pausa · F pantalla completa · las armas atacan solas</small>
+      </div>
+
+      <Ranking board={p.board} address={p.address} stats={p.stats} player={p.player} />
+
+      {info && (
+        <Modal
+          title={tiles.find((t) => t.id === info)!.name}
+          icon={<SpriteIcon name={tiles.find((t) => t.id === info)!.sprite} scale={2} />}
+          wide={info === 'fauna' || info === 'mejoras'}
+          onClose={() => setInfo(null)}
+        >
+          <InfoBody info={info} fee={fee} player={p.player} />
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function Ranking({
+  board,
+  address,
+  stats,
+  player,
+}: {
+  board: BraveEntry[]
+  address: string | null
+  stats: GlobalStats | null
+  player: PlayerStats | null
+}) {
+  return (
+    <aside className="ranking">
+      <header className="ranking__head">
+        <SpriteIcon name="jaguar" scale={2} />
+        <span>
+          <b>Tabla de valientes</b>
+          <small>Top 10 por rondas · guardada on-chain</small>
+        </span>
+      </header>
+      <div className="ranking__body">
+        {board.length === 0 && <p className="dim center">Nadie ha cobrado todavía. ¡Estrená la tabla!</p>}
+        {board.map((e, i) => (
+          <a
+            key={e.player}
+            href={explorerLink(e.player)}
+            target="_blank"
+            rel="noreferrer"
+            className={`rank ${i < 3 ? `rank--top rank--${i + 1}` : ''} ${e.player === address ? 'rank--me' : ''}`}
+          >
+            <span className="rank__pos">{['🥇', '🥈', '🥉'][i] ?? i + 1}</span>
+            <span className="rank__who">
+              <b className="mono">{short(e.player)}</b>
+              {i < 3 && <small>{fmtXlm(e.reward / STROOPS)} XLM cobrados</small>}
+            </span>
+            <span className="rank__score">
+              <b>{e.rounds}</b>
+              <small>rondas</small>
+            </span>
+          </a>
+        ))}
+      </div>
+      {stats && (
+        <div className="ranking__stats">
+          <span>
+            <b>{stats.expeditions}</b>
+            <small>expediciones</small>
+          </span>
+          <span>
+            <b>{stats.claims}</b>
+            <small>cobros</small>
+          </span>
+          <span>
+            <b>{fmtXlm(stats.total_paid_out / STROOPS)}</b>
+            <small>XLM pagados</small>
+          </span>
+        </div>
+      )}
+      {player && player.expeditions > 0 && (
+        <div className="ranking__me">
+          Tu mejor: <b>{player.best_rounds} rondas</b> · ganaste <b>{fmtXlm(player.total_won / STROOPS)} XLM</b>
+        </div>
+      )}
+      <a className="ranking__cta" href={`${EXPLORER}/contract/${CONTRACT_ID}`} target="_blank" rel="noreferrer">
+        Ver contrato en Stellar Expert ↗
+      </a>
+    </aside>
+  )
+}
+
+function Row({ icon, title, children }: { icon: ReactNode; title: ReactNode; children: ReactNode }) {
+  return (
+    <li className="info-row">
+      <span className="info-row__icon">{icon}</span>
+      <span>
+        <b>{title}</b>
+        <small>{children}</small>
+      </span>
+    </li>
+  )
+}
+
+function InfoBody({ info, fee, player }: { info: Info; fee: number; player: PlayerStats | null }) {
+  switch (info) {
+    case 'fauna':
+      return (
+        <>
+          <ul className="info-grid">
+            {[...ANIMALS, JAGUAR].map((a) => (
+              <Row key={a.id} icon={<SpriteIcon name={a.id} scale={3} />} title={a.name}>
+                {a.behavior === 'boss' ? 'Cada 5 rondas' : `Desde la ronda ${a.from}`} · {BEHAVIOR[a.behavior]}
+              </Row>
+            ))}
+          </ul>
+          <p className="dim center">A los animales no se les hace daño: solo se espantan. 🌱</p>
+        </>
+      )
+    case 'comidas':
+      return (
+        <ul className="info-list">
+          {FOODS.map((f) => (
+            <Row key={f.id} icon={<SpriteIcon name={f.id} scale={3} />} title={f.name}>
+              {f.effect}
+            </Row>
+          ))}
+        </ul>
+      )
+    case 'mejoras':
+      return (
+        <>
+          <ul className="info-grid">
+            {UPGRADES.map((u) => (
+              <Row
+                key={u.id}
+                icon={u.sprite ? <SpriteIcon name={u.sprite} scale={u.sprite === 'cacique' ? 2 : 3} /> : <span className="emoji">{u.icon}</span>}
+                title={`${u.name} · máx ${u.max}`}
+              >
+                {u.describe(0)}
+              </Row>
+            ))}
+          </ul>
+          <p className="dim center">Al superar cada ronda elegís una de tres mejoras al azar.</p>
+        </>
+      )
+    case 'premios':
+      return (
+        <>
           <table className="payouts">
             <thead>
               <tr>
@@ -147,77 +313,62 @@ export function Lobby(p: Props) {
               ))}
             </tbody>
           </table>
-          <small className="dim">
-            Menos de 3 rondas no paga. Desde la ronda 10 ganás más de lo que pagaste. Cada tamal suma
-            +5 % (uno por ronda, máximo 10).
-          </small>
-        </section>
-
-        <section className="card">
-          <h2>🍽️ Comidas típicas</h2>
-          <ul className="legend">
-            {FOODS.map((f) => (
-              <li key={f.id}>
-                <span className="legend__icon">
-                  <SpriteIcon name={f.id} scale={3} />
-                </span>
-                <div>
-                  <b>{f.name}</b>
-                  <small>{f.effect}</small>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="card">
-          <h2>🐾 Fauna brava</h2>
-          <ul className="legend legend--animals">
-            {[...ANIMALS, JAGUAR].map((a) => (
-              <li key={a.id}>
-                <span className="legend__icon">
-                  <SpriteIcon name={a.id} scale={3} />
-                </span>
-                <div>
-                  <b>{a.name}</b>
-                  <small>{a.behavior === 'boss' ? 'Jefe cada 5 rondas' : `Desde la ronda ${a.from}`}</small>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <small className="dim">A los animales no se les hace daño: solo se espantan. 🌱</small>
-        </section>
-
-        <section className="card">
-          <h2>🏆 Las personas más bravas</h2>
-          {p.board.length === 0 ? (
-            <p className="dim">Nadie ha cobrado todavía. ¡Estrená la tabla!</p>
-          ) : (
-            <ol className="board">
-              {p.board.map((e, i) => (
-                <li key={e.player} className={e.player === p.address ? 'me' : ''}>
-                  <span>{['🥇', '🥈', '🥉'][i] ?? `#${i + 1}`}</span>
-                  <a href={`${EXPLORER}/account/${e.player}`} target="_blank" rel="noreferrer" className="mono">
-                    {short(e.player)}
-                  </a>
-                  <b>{e.rounds} rondas</b>
-                  <span className="gold">{fmtXlm(e.reward / STROOPS)} XLM</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {p.player && p.player.expeditions > 0 && (
-            <div className="mine">
-              <h3>Tu historial</h3>
-              <span>Mejor: {p.player.best_rounds} rondas</span>
-              <span>Expediciones: {p.player.expeditions}</span>
-              <span>Pagado: {fmtXlm(p.player.total_paid / STROOPS)} XLM</span>
-              <span>Ganado: {fmtXlm(p.player.total_won / STROOPS)} XLM</span>
-              <span>Tamales: {p.player.total_tamales}</span>
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
-  )
+          <p className="dim center">
+            Menos de 3 rondas no paga. Desde la ronda 10 ganás más de lo que pagaste. Cada tamal suma +5 % (uno por
+            ronda, máximo 10). El premio sale del pozo y nunca pasa del 50 % del pozo.
+          </p>
+        </>
+      )
+    case 'historial':
+      return player && player.expeditions > 0 ? (
+        <div className="stat-grid">
+          <span>
+            <b>{player.best_rounds}</b>
+            <small>mejor ronda</small>
+          </span>
+          <span>
+            <b>{player.expeditions}</b>
+            <small>expediciones</small>
+          </span>
+          <span>
+            <b>{player.claims}</b>
+            <small>cobros</small>
+          </span>
+          <span>
+            <b>{player.total_tamales}</b>
+            <small>tamales</small>
+          </span>
+          <span>
+            <b>{fmtXlm(player.total_paid / STROOPS)}</b>
+            <small>XLM pagados</small>
+          </span>
+          <span>
+            <b className="gold">{fmtXlm(player.total_won / STROOPS)}</b>
+            <small>XLM ganados</small>
+          </span>
+        </div>
+      ) : (
+        <p className="dim center">Todavía no tenés expediciones. Conectá tu wallet y entrá a la selva.</p>
+      )
+    case 'reglas':
+      return (
+        <ul className="info-list">
+          <Row icon="💰" title="1. Pagá la entrada">
+            {fmtXlm(fee)} XLM. El contrato abre tu expedición y saca una semilla aleatoria on-chain para el mapa.
+          </Row>
+          <Row icon="🌿" title="2. Sobreviví">
+            Rondas de 30 s. Tus armas atacan solas; vos esquivás y agarrás comida. Cada 5 rondas llega el jaguar.
+          </Row>
+          <Row icon="⬆️" title="3. Mejorá">
+            Al superar una ronda elegís una mejora. El mapa es infinito: lagos, potreros, selva y carretas.
+          </Row>
+          <Row icon="🏆" title="4. Cobrá">
+            Al caer o rendirte cobrás según las rondas superadas. El contrato revisa que el tiempo alcance.
+          </Row>
+          <Row icon="⏳" title="TTL de la expedición">
+            Dura ~1 hora en almacenamiento temporal. Si no cobrás antes, vence y la entrada queda en el pozo.
+          </Row>
+        </ul>
+      )
+  }
 }

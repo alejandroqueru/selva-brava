@@ -23,10 +23,12 @@ import {
   getLeaderboard,
   getPlayer,
   getPool,
+  getStats,
   getXlmBalance,
   loginWithPasskey,
   type BraveEntry,
   type ClaimResult,
+  type GlobalStats,
   type Expedition,
   type PlayerStats,
 } from './stellar'
@@ -34,6 +36,8 @@ import { connectWallet, disconnectWallet, networkWarning, restoreWallet } from '
 import { forgetPasskey, passkeySession } from './passkey'
 import { Lobby } from './components/Lobby'
 import { LobbyBackdrop } from './components/LobbyBackdrop'
+import { ConnectModal } from './components/ConnectModal'
+import { SpriteIcon } from './components/SpriteIcon'
 import { Hud } from './components/Hud'
 import { UpgradeModal } from './components/UpgradeModal'
 import { GameOver } from './components/GameOver'
@@ -51,6 +55,8 @@ export default function App() {
   const [entryStroops, setEntryStroops] = useState(10_000_000)
   const [pool, setPool] = useState<number | null>(null)
   const [board, setBoard] = useState<BraveEntry[]>([])
+  const [stats, setStats] = useState<GlobalStats | null>(null)
+  const [showConnect, setShowConnect] = useState(true)
   const [player, setPlayer] = useState<PlayerStats | null>(null)
   const [expedition, setExpedition] = useState<Expedition | null>(null)
   const [ledger, setLedger] = useState({ seq: 0, at: Date.now() })
@@ -74,10 +80,11 @@ export default function App() {
   const gameRef = useRef<Game | null>(null)
 
   const refreshPublic = useCallback(async () => {
-    const [c, p, b] = await Promise.all([getConfig(), getPool(), getLeaderboard()])
+    const [c, p, b, g] = await Promise.all([getConfig(), getPool(), getLeaderboard(), getStats().catch(() => null)])
     setEntryStroops(c.entry_fee)
     setPool(p)
     setBoard(b ?? [])
+    setStats(g)
   }, [])
 
   const refreshPlayer = useCallback(async (a: string) => {
@@ -155,6 +162,7 @@ export default function App() {
   async function connect() {
     try {
       setError(null)
+      setShowConnect(false)
       await onConnected(await connectWallet())
     } catch (e) {
       const msg = (e as Error)?.message
@@ -168,6 +176,7 @@ export default function App() {
     setAddress(null)
     setIsPasskey(false)
     setBalance(null)
+    setShowConnect(true)
     setPlayer(null)
     setExpedition(null)
   }
@@ -292,30 +301,56 @@ export default function App() {
   return (
     <>
     {!mode && <LobbyBackdrop />}
+    {!mode && !address && showConnect && (
+      <ConnectModal
+        busy={busy}
+        error={error}
+        onCreate={registerPasskey}
+        onLogin={loginPasskey}
+        onExtension={connect}
+        onClose={() => {
+          setShowConnect(false)
+          setError(null)
+        }}
+      />
+    )}
     <div className="app">
-      <header className="top">
-        <button className="brand" onClick={() => !mode && backToLobby()}>
+      <header className="topbar">
+        <button className="chip chip--brand" onClick={() => !mode && backToLobby()}>
           🌿 <span>SELVA BRAVA</span>
         </button>
-        <div className="top__actions">
-          {address ? (
-            <>
-              {balance !== null && <span className="balance mono">{fmtXlm(balance / STROOPS)} XLM</span>}
-              {isPasskey && !mode && (
-                <button className="btn btn--small" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
-                  ➕ XLM
-                </button>
-              )}
-              <button className="btn btn--small mono" onClick={disconnect} title="Desconectar">
-                {isPasskey ? '🔑' : '🟢'} {short(address)}
+        {address ? (
+          <div className="pill">
+            <span className="pill__avatar">
+              <SpriteIcon name="player" scale={2} />
+            </span>
+            <a className="pill__name mono" href={`${EXPLORER}/${address.startsWith('C') ? 'contract' : 'account'}/${address}`} target="_blank" rel="noreferrer">
+              {isPasskey ? '🔑' : '🟢'} {short(address)}
+            </a>
+            {balance !== null && (
+              <span className="pill__stat" title="Saldo en Testnet">
+                <SpriteIcon name="tamal" scale={1} /> {fmtXlm(balance / STROOPS)} XLM
+              </span>
+            )}
+            {player && (
+              <span className="pill__stat" title="Tu mejor ronda">
+                🏆 {player.best_rounds}
+              </span>
+            )}
+            {isPasskey && !mode && (
+              <button className="chip chip--green" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
+                ➕ XLM
               </button>
-            </>
-          ) : (
-            <button className="btn btn--small btn--primary" onClick={connect}>
-              Conectar wallet
+            )}
+            <button className="chip chip--dark" onClick={disconnect}>
+              Salir
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button className="chip chip--gold" onClick={() => setShowConnect(true)}>
+            🔌 Conectar wallet
+          </button>
+        )}
       </header>
       {warning && <p className="error">⚠️ {warning}</p>}
 
@@ -330,9 +365,8 @@ export default function App() {
           ttlSeconds={ttlSeconds}
           busy={busy}
           error={error}
-          onConnect={connect}
-          onPasskeyCreate={registerPasskey}
-          onPasskeyLogin={loginPasskey}
+          stats={stats}
+          onConnect={() => setShowConnect(true)}
           onEnter={onEnter}
           onResume={() => expedition && launch({ paid: true, seed: expedition.seed })}
           onCloseExpedition={() => doClaim(0, 0)}
