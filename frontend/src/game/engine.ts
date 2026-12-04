@@ -22,8 +22,6 @@ export const VIEW_H = 270
 const FONT = '8px "Press Start 2P", monospace'
 const MAX_ENEMIES = 170
 
-// ------------------------------------------------------------------ tipos
-
 interface Enemy {
   def: AnimalDef
   sprite: Sprite
@@ -106,7 +104,6 @@ interface Slash {
 
 export interface Hud {
   round: number
-  /** Rondas completas superadas. */
   cleared: number
   timeLeft: number
   hp: number
@@ -120,7 +117,6 @@ export interface Hud {
 }
 
 export interface GameSummary {
-  /** Rondas completas sobrevividas. */
   rounds: number
   tamales: number
   scared: number
@@ -137,8 +133,6 @@ export interface GameCallbacks {
 
 type State = 'playing' | 'upgrade' | 'paused' | 'over'
 
-// --------------------------------------------------------------- motor
-
 export class Game {
   private ctx: CanvasRenderingContext2D
   private rng: Rng
@@ -149,7 +143,6 @@ export class Game {
   private hudTimer = 0
   private state: State = 'playing'
 
-  // jugador
   private px = WORLD_W / 2
   private py = WORLD_H / 2
   private faceX = 1
@@ -172,7 +165,6 @@ export class Game {
   }
   private cds = { machete: 0.5, honda: 0, bombetas: 0, chile: 0 }
 
-  // mundo
   private enemies: Enemy[] = []
   private shots: Shot[] = []
   private enemyShots: EnemyShot[] = []
@@ -182,7 +174,6 @@ export class Game {
   private texts: FloatText[] = []
   private slashes: Slash[] = []
 
-  // ronda
   private round = 1
   private roundsCleared = 0
   private timeLeft = ROUND_SECONDS
@@ -191,12 +182,10 @@ export class Game {
   private banner = 0
   private bannerText = ''
 
-  // marcador
   private tamales = 0
   private scared = 0
   private eaten: Record<FoodId, number> = { gallopinto: 0, tamal: 0, chifrijo: 0, pipa: 0, cafe: 0 }
 
-  // entrada
   private keys = new Set<string>()
   private joy: { ox: number; oy: number; x: number; y: number } | null = null
 
@@ -216,8 +205,6 @@ export class Game {
     this.bind()
   }
 
-  // ------------------------------------------------------------- API
-
   start() {
     this.last = performance.now()
     const loop = (now: number) => {
@@ -236,7 +223,6 @@ export class Game {
     this.cb.onRoundStart?.(1, false)
   }
 
-  /** Solo para pruebas: avanza la simulación `frames` pasos de `dt` segundos. */
   debugStep(frames: number, dt = 1 / 30, keys: string[] = []) {
     this.keys = new Set(keys)
     for (let i = 0; i < frames && this.state === 'playing'; i++) this.update(dt)
@@ -263,7 +249,6 @@ export class Game {
     this.emitHud()
   }
 
-  /** Abandona la expedición: cuenta las rondas superadas hasta ahora. */
   surrender() {
     if (this.state === 'over') return
     this.finish(false)
@@ -286,8 +271,6 @@ export class Game {
     this.last = performance.now()
     this.cb.onRoundStart?.(this.round, boss)
   }
-
-  // ---------------------------------------------------------- entrada
 
   private onKeyDown = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase()
@@ -336,8 +319,6 @@ export class Game {
     const len = Math.hypot(x, y)
     return len > 0 ? [x / len, y / len] : [0, 0]
   }
-
-  // ----------------------------------------------------------- update
 
   private update(dt: number) {
     this.timeLeft -= dt
@@ -523,14 +504,12 @@ export class Game {
       e.y = clamp(e.y + vy * dt, BORDER, WORLD_H - BORDER)
       if (Math.abs(vx) > 1) e.left = vx < 0
 
-      // Contacto con el jugador.
       if (dist < e.def.radius + 6 && e.touchCd <= 0) {
         e.touchCd = 0.8
         this.damagePlayer(e.damage)
       }
     }
 
-    // Separación simple para que no se apilen.
     for (let i = 0; i < list.length; i++) {
       const a = list[i]
       if (a.def.behavior === 'fly') continue
@@ -564,20 +543,16 @@ export class Game {
     this.say(this.px, this.py - 14, `-${Math.round(dmg)}`, '#ff6b5b')
   }
 
-  // ------------------------------------------------------------ armas
-
   private updateWeapons(dt: number) {
     const haste = this.buffs.cafe > 0 ? 0.5 : 1
     const power = this.buffs.chifrijo > 0 ? 2 : 1
     const L = this.levels
 
-    // Machete
     this.cds.machete -= dt
     if (L.machete > 0 && this.cds.machete <= 0) {
       this.cds.machete = (0.95 - 0.08 * L.machete) * haste
       const range = 28 + 5 * L.machete
       const dmg = (10 + 4 * L.machete) * power
-      // Apunta solo al animal más cercano; si no hay, hacia donde caminás.
       const near = this.nearest(range + 16)
       const base = near ? Math.atan2(near.y - this.py, near.x - this.px) : Math.atan2(this.faceY, this.faceX)
       const angles = L.machete >= 3 ? [base, base + Math.PI] : [base]
@@ -594,7 +569,6 @@ export class Game {
       }
     }
 
-    // Honda de jocotes
     this.cds.honda -= dt
     if (L.honda > 0 && this.cds.honda <= 0) {
       const target = this.nearest(230)
@@ -617,7 +591,6 @@ export class Game {
       }
     }
 
-    // Bombetas
     this.cds.bombetas -= dt
     if (L.bombetas > 0 && this.cds.bombetas <= 0) {
       this.cds.bombetas = (3.2 - 0.35 * L.bombetas) * haste
@@ -632,7 +605,6 @@ export class Game {
       })
     }
 
-    // Aura de chile
     this.cds.chile -= dt
     if (L.chile > 0 && this.cds.chile <= 0) {
       this.cds.chile = 0.5 * haste
@@ -686,7 +658,6 @@ export class Game {
     e.y += ny * k
   }
 
-  /** Quita a los animales espantados (sin vida) con humito y su grito. */
   private reap() {
     const alive: Enemy[] = []
     for (const e of this.enemies) {
@@ -739,8 +710,6 @@ export class Game {
     }
     this.enemyShots = this.enemyShots.filter((s) => s.life > 0)
   }
-
-  // ----------------------------------------------------------- comida
 
   private updateFoods(dt: number) {
     this.foodTimer -= dt
@@ -803,8 +772,6 @@ export class Game {
     this.burst(this.px, this.py, ['#f4c83a', '#ffffff', '#4fbf4a'], 12, 50)
   }
 
-  // ------------------------------------------------------------ rondas
-
   private clearRound() {
     this.roundsCleared = this.round
     for (const e of this.enemies) this.burst(e.x, e.y, ['#ffffff', '#d9dde0'], 4, 30)
@@ -862,8 +829,6 @@ export class Game {
     })
   }
 
-  // ----------------------------------------------------------- efectos
-
   private burst(x: number, y: number, colors: string[], n: number, speed: number) {
     for (let i = 0; i < n; i++) {
       const a = this.rng.range(0, Math.PI * 2)
@@ -907,8 +872,6 @@ export class Game {
     this.texts = this.texts.filter((t) => t.life > 0)
   }
 
-  // ------------------------------------------------------------- dibujo
-
   private draw() {
     const ctx = this.ctx
     const camX = Math.round(clamp(this.px - VIEW_W / 2, 0, WORLD_W - VIEW_W))
@@ -919,7 +882,6 @@ export class Game {
 
     ctx.drawImage(this.world, camX, camY, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H)
 
-    // Aura de chile
     if (this.levels.chile > 0) {
       const r = this.chileRadius
       ctx.fillStyle = 'rgba(216, 56, 44, 0.16)'
@@ -931,7 +893,6 @@ export class Game {
       }
     }
 
-    // Comida
     for (const f of this.foods) {
       if (f.life < 4 && Math.floor(f.life * 8) % 2 === 0) continue
       const bob = Math.sin(now * 4 + f.x) * 1.5
@@ -939,7 +900,6 @@ export class Game {
       drawSprite(ctx, this.sp[f.def.id], sx(f.x), sy(f.y) + bob)
     }
 
-    // Bombetas encendidas
     for (const b of this.bombs) {
       drawSprite(ctx, this.sp.bombeta, sx(b.x), sy(b.y))
       if (Math.floor(now * 20) % 2) {
@@ -948,7 +908,6 @@ export class Game {
       }
     }
 
-    // Animales y jugador ordenados por profundidad
     const drawables: { y: number; fn: () => void }[] = this.enemies.map((e) => ({
       y: e.y,
       fn: () => {
@@ -979,7 +938,6 @@ export class Game {
     })
     drawables.sort((a, b) => a.y - b.y).forEach((d) => d.fn())
 
-    // Machetazos
     for (const s of this.slashes) {
       const alpha = s.life / 0.16
       ctx.fillStyle = `rgba(255,255,255,${alpha})`
@@ -1017,13 +975,11 @@ export class Game {
     }
     ctx.globalAlpha = 1
 
-    // Atardecer y noche en la selva según la ronda.
     if (this.round >= 8) {
       const k = Math.min(0.42, (this.round - 7) * 0.025)
       ctx.fillStyle = this.round >= 18 ? `rgba(10, 12, 48, ${k})` : `rgba(120, 40, 20, ${k * 0.6})`
       ctx.fillRect(0, 0, VIEW_W, VIEW_H)
       if (this.round >= 18) {
-        // Luciérnagas
         ctx.fillStyle = '#e8ff7a'
         for (let i = 0; i < 18; i++) {
           const fx = (i * 97 + Math.sin(now + i) * 20) % VIEW_W
@@ -1077,8 +1033,6 @@ export class Game {
     }
   }
 }
-
-// --------------------------------------------------------------- utils
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v))

@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { sprites, type SpriteName } from '../game/sprites'
 
-/** Muestra un sprite del juego escalado en pixel art dentro de la UI. */
 export function SpriteIcon({ name, scale = 3, title }: { name: SpriteName; scale?: number; title?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {

@@ -1,21 +1,15 @@
-/**
- * Pixel art dibujado a mano como texto: cada carácter es un píxel y la
- * paleta lo traduce a color. Se pre-renderiza a canvas pequeños que luego se
- * pintan 1:1 en el mundo (el canvas del juego se escala con `pixelated`).
- */
-
 const PALETTE: Record<string, string> = {
-  k: '#14110f', // contorno
+  k: '#14110f',
   w: '#ffffff',
-  s: '#e5a472', // piel
+  s: '#e5a472',
   S: '#b8764a',
-  h: '#ecd27a', // sombrero de paja
+  h: '#ecd27a',
   H: '#b8963e',
   r: '#d8382c',
   x: '#8c1f18',
   b: '#2f62d8',
   B: '#1f2a44',
-  n: '#8a5428', // café
+  n: '#8a5428',
   N: '#4d2d14',
   t: '#d9b38c',
   m: '#f3e6c4',
@@ -27,8 +21,8 @@ const PALETTE: Record<string, string> = {
   c: '#9aa0a6',
   C: '#4f555c',
   l: '#d9dde0',
-  q: '#f6f2e6', // arroz
-  j: '#3a2222', // frijol
+  q: '#f6f2e6',
+  j: '#3a2222',
   p: '#f29bb0',
   u: '#2fb5d8',
   v: '#7ad957',
@@ -202,7 +196,6 @@ const ART: Record<SpriteName, string[]> = {
     '.lqqjqqjl.',
     '..llllll..',
   ],
-  // Tamal tico abierto: masa de maíz con relleno sobre hoja de plátano.
   tamal: [
     '...YYYYYYYY...',
     '..YyyyyyyyyY..',
@@ -298,7 +291,6 @@ export function sprites(): Record<SpriteName, Sprite> {
   return out
 }
 
-/** Dibuja un sprite centrado en (x, y), opcionalmente volteado y en blanco. */
 export function drawSprite(
   ctx: CanvasRenderingContext2D,
   s: Sprite,

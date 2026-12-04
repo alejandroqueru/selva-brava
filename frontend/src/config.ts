@@ -7,14 +7,11 @@ export const RPC_URL = import.meta.env.VITE_RPC_URL ?? 'https://soroban-testnet.
 
 export const NETWORK_PASSPHRASE = Networks.TESTNET
 
-/** Cuenta existente usada solo como "source" para simular lecturas. */
 export const READ_ACCOUNT = 'GDYFVNZE4GRNWBUY6MRR6ZWBXGSGXUFYYMLFX2VILY6H33PZ5IEMCFM4'
 
 export const EXPLORER = 'https://stellar.expert/explorer/testnet'
 export const SECONDS_PER_LEDGER = 5
 export const STROOPS = 10_000_000
-
-// --- Reglas espejo del contrato (para previsualizar en la UI) ----------------
 
 export const MIN_ROUNDS_TO_WIN = 3
 export const MAX_ROUNDS = 30
@@ -30,7 +27,6 @@ export function multiplierBps(rounds: number, tamales: number): number {
   return Math.floor((base * (10_000 + TAMAL_BONUS_BPS * tamales)) / 10_000)
 }
 
-/** Tamales que cuentan on-chain: uno por ronda superada, máximo 10. */
 export function countedTamales(tamales: number, rounds: number): number {
   return Math.min(tamales, rounds, MAX_TAMALES)
 }

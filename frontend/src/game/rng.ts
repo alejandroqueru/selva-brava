@@ -1,8 +1,3 @@
-/**
- * PRNG determinista (mulberry32). La semilla viene del contrato al pagar la
- * entrada, así que el mapa, las oleadas y las comidas de cada expedición
- * quedan decididos on-chain.
- */
 export class Rng {
   private s: number
 

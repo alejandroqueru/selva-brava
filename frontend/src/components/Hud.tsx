@@ -6,7 +6,6 @@ interface Props {
   hud: HudState
   entryStroops: number
   paid: boolean
-  /** Segundos que le quedan a la expedición on-chain (TTL), si es pagada. */
   ttlSeconds: number | null
   onPause: () => void
 }

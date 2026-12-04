@@ -15,9 +15,6 @@ import { CONTRACT_ID, NETWORK_PASSPHRASE, READ_ACCOUNT, RPC_URL } from './config
 export const server = new rpc.Server(RPC_URL)
 const contract = new Contract(CONTRACT_ID)
 
-// ------------------------------------------------------------------ tipos
-// Los i128 llegan como bigint; los convertimos a number (stroops caben de sobra).
-
 export interface Expedition {
   seed: string
   entry_fee: number
@@ -63,8 +60,6 @@ export interface ClaimResult {
   reward: number
   capped: boolean
 }
-
-// ---------------------------------------------------------------- errores
 
 const CONTRACT_ERRORS: Record<number, string> = {
   1: '🍂 No hay expedición activa: nunca pagaste o expiró (la selva se quedó la entrada).',
@@ -114,8 +109,6 @@ function normalize<T>(value: unknown): T {
   ) as T
 }
 
-// ---------------------------------------------------------------- lectura
-
 async function read<T>(method: string, ...args: xdr.ScVal[]): Promise<T> {
   const tx = new TransactionBuilder(new Account(READ_ACCOUNT, '0'), {
     fee: BASE_FEE,
@@ -140,8 +133,6 @@ export async function getLatestLedger(): Promise<number> {
   return (await server.getLatestLedger()).sequence
 }
 
-// -------------------------------------------------------------- escritura
-
 async function invoke<T>(
   source: string,
   method: string,
@@ -162,7 +153,6 @@ async function invoke<T>(
     const sim = await server.simulateTransaction(tx)
     if (rpc.Api.isSimulationError(sim)) throw sim.error
 
-    // Margen: la semilla aleatoria de `enter` cambia entre simulación y ejecución.
     const res = sim.transactionData.build().resources
     const fee = Math.ceil(Number(sim.minResourceFee) * 1.25) + 10_000
     sim.transactionData

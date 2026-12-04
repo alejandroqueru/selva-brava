@@ -22,7 +22,6 @@ export function initWallet() {
   initialized = true
 }
 
-/** Abre el modal para elegir wallet y devuelve la dirección. */
 export async function connectWallet(): Promise<string> {
   initWallet()
   const { address } = await StellarWalletsKit.authModal()
@@ -30,7 +29,6 @@ export async function connectWallet(): Promise<string> {
   return address
 }
 
-/** Intenta reconectar silenciosamente la última wallet usada. */
 export async function restoreWallet(): Promise<string | null> {
   initWallet()
   if (!localStorage.getItem(STORAGE_KEY)) return null
@@ -48,11 +46,9 @@ export async function disconnectWallet() {
   try {
     await StellarWalletsKit.disconnect()
   } catch {
-    /* algunas wallets no implementan disconnect */
   }
 }
 
-/** Devuelve un aviso si la wallet no está en Testnet. */
 export async function networkWarning(): Promise<string | null> {
   try {
     const { networkPassphrase } = await StellarWalletsKit.getNetwork()
@@ -60,7 +56,6 @@ export async function networkWarning(): Promise<string | null> {
       return 'Tu wallet no está en Testnet. Cambiala a Testnet para jugar.'
     }
   } catch {
-    /* no todas las wallets exponen la red */
   }
   return null
 }

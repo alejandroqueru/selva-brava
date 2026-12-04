@@ -1,7 +1,5 @@
 import type { SpriteName } from './sprites'
 
-// ------------------------------------------------------------ fauna brava
-
 export type Behavior = 'chase' | 'swarm' | 'hop' | 'dash' | 'fly' | 'ranged' | 'tank' | 'boss'
 
 export interface AnimalDef {
@@ -11,13 +9,10 @@ export interface AnimalDef {
   speed: number
   damage: number
   radius: number
-  /** Ronda desde la que aparece. */
   from: number
   weight: number
   behavior: Behavior
-  /** Cuántos llegan juntos. */
   pack?: [number, number]
-  /** Frase cuando se espanta. */
   shout: string
 }
 
@@ -46,8 +41,6 @@ export const JAGUAR: AnimalDef = {
   shout: '¡GRRR!',
 }
 
-// --------------------------------------------------------- comidas típicas
-
 export type FoodId = 'gallopinto' | 'tamal' | 'chifrijo' | 'pipa' | 'cafe'
 
 export interface FoodDef {
@@ -67,8 +60,6 @@ export const FOODS: FoodDef[] = [
 
 export const BUFF_SECONDS = 10
 
-// ------------------------------------------------------------- mejoras
-
 export type WeaponId = 'machete' | 'honda' | 'bombetas' | 'chile'
 export type StatId = 'botas' | 'corazon' | 'sombrero' | 'iman'
 export type UpgradeId = WeaponId | StatId
@@ -77,7 +68,6 @@ export interface UpgradeDef {
   id: UpgradeId
   name: string
   icon: string
-  /** Si está, se muestra este sprite pixel art en vez del emoji. */
   sprite?: SpriteName
   describe: (level: number) => string
   max: number

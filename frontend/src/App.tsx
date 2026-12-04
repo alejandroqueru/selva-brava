@@ -30,7 +30,6 @@ const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
 type Mode = { paid: boolean; seed: string }
 
 export default function App() {
-  // cadena
   const [address, setAddress] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [entryStroops, setEntryStroops] = useState(10_000_000)
@@ -43,7 +42,6 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // juego
   const [mode, setMode] = useState<Mode | null>(null)
   const [gameKey, setGameKey] = useState(0)
   const [hud, setHud] = useState<HudState | null>(null)
@@ -58,8 +56,6 @@ export default function App() {
   const stageRef = useRef<HTMLElement>(null)
   const [expanded, setExpanded] = useState(false)
   const gameRef = useRef<Game | null>(null)
-
-  // -------------------------------------------------------- datos on-chain
 
   const refreshPublic = useCallback(async () => {
     const [c, p, b] = await Promise.all([getConfig(), getPool(), getLeaderboard()])
@@ -90,15 +86,12 @@ export default function App() {
       clearInterval(a)
       clearInterval(b)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const ttlSeconds =
     expedition && ledger.seq
       ? Math.max(0, (expedition.expires_at - ledger.seq) * SECONDS_PER_LEDGER - Math.floor((now - ledger.at) / 1000))
       : null
-
-  // ---------------------------------------------------------------- wallet
 
   async function onConnected(a: string) {
     setAddress(a)
@@ -122,8 +115,6 @@ export default function App() {
     setPlayer(null)
     setExpedition(null)
   }
-
-  // ----------------------------------------------------------------- juego
 
   function launch(m: Mode) {
     setError(null)
@@ -150,13 +141,10 @@ export default function App() {
       game.destroy()
       gameRef.current = null
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameKey])
 
   const hudRef = useRef<HudState | null>(null)
   hudRef.current = hud
-
-  // ------------------------------------------------------ pantalla grande
 
   async function toggleExpanded() {
     if (expanded) {
@@ -164,7 +152,6 @@ export default function App() {
       setExpanded(false)
     } else {
       setExpanded(true)
-      // Pantalla completa real donde se pueda; si no (p. ej. iPhone), queda a toda la ventana.
       await stageRef.current?.requestFullscreen?.().catch(() => {})
     }
     canvasRef.current?.focus()
@@ -245,8 +232,6 @@ export default function App() {
     if (address) refreshPlayer(address).catch(() => {})
     refreshPublic().catch(() => {})
   }
-
-  // ---------------------------------------------------------------- render
 
   return (
     <div className="app">
