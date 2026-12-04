@@ -9,13 +9,13 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 | 🎮 **Jugar** | **https://alejandroqueru.github.io/selva-brava/** |
 | 📜 **Contrato (Testnet)** | [`CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y`](https://stellar.expert/explorer/testnet/contract/CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y) |
 | 💰 Entrada | 1 XLM de Testnet · pozo inicial de 9000 XLM |
-| 🦀 Stack | Rust + soroban-sdk 26 · React + Vite + TypeScript + Canvas · Stellar Wallets Kit |
+| 🦀 Stack | Rust + soroban-sdk 26 · React + Vite + TypeScript + Canvas · Passkey Kit · Stellar Wallets Kit |
 
 ---
 
 ## 🕹️ Cómo se juega
 
-1. **Conectá tu wallet** (Freighter, xBull, Lobstr, Albedo, Hana…) en **Testnet**. Si no tenés XLM, usá [Friendbot](https://lab.stellar.org/account/fund?$=network$id=testnet).
+1. **Creá tu wallet con un passkey** 🔑: escribí tu nombre, tocá **Crear wallet con passkey** y confirmá con tu huella, Face ID o PIN. En un solo paso se crea una **smart wallet** en Testnet y se le cargan 100 XLM de prueba. Sin extensiones ni frases semilla. *(También podés usar Freighter, xBull, Lobstr, Albedo, Hana… con **Usar Freighter u otra wallet**.)*
 2. **Pagá la entrada (1 XLM)**. El contrato abre tu **expedición** y genera una **semilla aleatoria on-chain** que decide el mapa, las oleadas de animales y las comidas.
 3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Pantalla completa: botón **⛶ Expandir** o tecla `F`. Tus armas atacan solas:
    - 🗡️ **Machete**: machetazo automático al animal más cercano.
@@ -73,6 +73,19 @@ Multiplicador sobre la entrada: `base(r) = 1000·(r−2) + 50·(r−2)²` puntos
 Ningún cobro puede llevarse más del **50 % del pozo**, así el contrato nunca se queda sin fondos.
 
 ---
+
+## 🔑 Wallet con passkey (Passkey Kit)
+
+El registro usa [`passkey-kit`](https://github.com/stellar/passkey-kit) para que la persona entre con la biometría de su teléfono o compu:
+
+1. **Registro:** WebAuthn crea un passkey **secp256r1** en el dispositivo. Con esa llave pública se despliega una **smart wallet** (un contrato Soroban cuyo `__check_auth` verifica firmas del passkey). Su dirección `C…` es la cuenta del jugador.
+2. **Carga inicial:** se le transfieren 100 XLM de Testnet a la smart wallet (botón **➕ XLM** para recargar).
+3. **Jugar y cobrar:** `enter` y `claim` piden `player.require_auth()`. La app simula la transacción, toma la autorización de la wallet y la firma con el passkey (`signAuthEntry`). El contrato del juego no cambió: una wallet `C…` y una `G…` se tratan igual.
+4. **Volver a entrar:** **Ya tengo passkey: entrar** reconecta la wallet. En el mismo dispositivo usa el registro guardado; en otro (con el passkey sincronizado en iCloud o Google) busca la wallet en el indexador público de Mercury y verifica su creación on-chain.
+
+**¿Quién paga las comisiones?** Passkey Kit está pensado para que un relayer (OpenZeppelin Channels) pague las comisiones desde un servidor. Como este frontend es estático (GitHub Pages) y vive en Testnet, el navegador crea una **cuenta de comisiones** local, la fondea con **Friendbot** y la usa como fuente de las transacciones. La smart wallet solo firma su autorización. No hay secretos en el código publicado. En mainnet ese papel lo cumpliría un relayer detrás de un proxy de servidor.
+
+> Los passkeys pertenecen a un dominio: uno creado en `localhost` no sirve en la página publicada y viceversa.
 
 ## ⏳ Cómo usé el TTL (y por qué)
 
@@ -148,7 +161,8 @@ contracts/selva/src
 frontend/src
 ├── game/         # motor survivor: sprites pixel art, mundo, fauna, comidas, armas
 ├── components/   # lobby, HUD, mejoras, fin de partida
-├── stellar.ts    # Soroban RPC
+├── stellar.ts    # Soroban RPC, envío de transacciones y firma con passkey
+├── passkey.ts    # Passkey Kit: crear, conectar y firmar con la smart wallet
 └── wallet.ts     # Stellar Wallets Kit
 ```
 
