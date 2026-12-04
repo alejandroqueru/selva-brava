@@ -123,16 +123,15 @@ function palm(ctx: CanvasRenderingContext2D, x: number, y: number, rng: Rng) {
   }
   const tx = x + Math.round((22 * 22 * lean) / 60) + 1
   const ty = y - 22
-  ctx.fillStyle = '#2f8a36'
-  for (let a = 0; a < 6; a++) {
-    const ang = (a / 6) * Math.PI * 2
-    for (let i = 0; i < 12; i++) {
-      ctx.fillRect(
-        Math.round(tx + Math.cos(ang) * i),
-        Math.round(ty + Math.sin(ang) * i * 0.6 + (i * i) / 18),
-        2,
-        1,
-      )
+  for (let a = 0; a < 8; a++) {
+    const ang = (a / 8) * Math.PI * 2 + 0.2
+    for (let i = 0; i < 14; i++) {
+      const fx = Math.round(tx + Math.cos(ang) * i)
+      const fy = Math.round(ty + Math.sin(ang) * i * 0.55 + (i * i) / 16)
+      ctx.fillStyle = '#1f6b2a'
+      ctx.fillRect(fx, fy + 1, 3, 1)
+      ctx.fillStyle = i % 2 ? '#4fbf4a' : '#3a9a3c'
+      ctx.fillRect(fx, fy, 3, 1)
     }
   }
   ctx.fillStyle = '#6b4a26'
