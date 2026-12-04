@@ -55,6 +55,78 @@ export type SpriteName =
   | 'heart'
   | 'machete'
   | 'cacique'
+  | 'carreta'
+  | 'casita'
+  | 'vaca'
+
+function carretaArt(): string[] {
+  const W = 34
+  const H = 20
+  const g = Array.from({ length: H }, () => Array<string>(W).fill('.'))
+  const set = (x: number, y: number, c: string) => {
+    if (x >= 0 && x < W && y >= 0 && y < H) g[y][x] = c
+  }
+  for (let x = 20; x < W; x++) set(x, 10, x === W - 1 ? 'N' : 'n')
+  for (let y = 0; y <= 8; y++) {
+    for (let x = 1; x <= 22; x++) {
+      const edge = y === 0 || y === 8 || x === 1 || x === 22
+      let c = 'r'
+      if (edge) c = 'x'
+      else if (y === 1 || y === 7) c = 'y'
+      else {
+        const cx = 2 + Math.floor((x - 2) / 5) * 5 + 2
+        const d = Math.abs(x - cx) + Math.abs(y - 4)
+        c = d === 0 ? 'w' : d === 1 ? 'b' : d === 2 ? 'y' : 'o'
+      }
+      set(x, y, c)
+    }
+  }
+  for (let x = 0; x <= 23; x += 23) for (let y = 0; y <= 9; y++) set(x, y, 'N')
+  const wx = 11
+  const wy = 12
+  const colors = ['y', 'b', 'w', 'g', 'y', 'r', 'w', 'b']
+  for (let y = wy - 8; y <= wy + 8; y++) {
+    for (let x = wx - 8; x <= wx + 8; x++) {
+      const d = Math.hypot(x - wx, y - wy)
+      if (d > 7.6) continue
+      let c: string
+      if (d > 6.5) c = 'N'
+      else if (d > 5.5) c = 'r'
+      else if (d > 1.6) {
+        const sector = Math.floor(((Math.atan2(y - wy, x - wx) + Math.PI) / (Math.PI * 2)) * 16) % 16
+        c = d > 3.6 && d < 4.6 ? 'y' : sector % 2 === 0 ? 'x' : colors[(sector >> 1) % colors.length]
+      } else c = 'k'
+      set(x, y, c)
+    }
+  }
+  return g.map((row) => row.join(''))
+}
+
+function casitaArt(): string[] {
+  const W = 26
+  const H = 21
+  const g = Array.from({ length: H }, () => Array<string>(W).fill('.'))
+  for (let y = 0; y <= 6; y++) {
+    for (let x = Math.max(0, 6 - y); x <= Math.min(W - 1, 19 + y); x++) {
+      g[y][x] = y === 6 || y === 0 ? 'x' : (x + y) % 3 === 0 ? 'x' : 'r'
+    }
+  }
+  for (let y = 7; y < H; y++) {
+    for (let x = 2; x <= 23; x++) {
+      g[y][x] = y >= H - 3 ? 'b' : y === 7 ? 'm' : 'q'
+    }
+  }
+  for (let y = 11; y < H; y++) for (let x = 10; x <= 14; x++) g[y][x] = x === 10 || x === 14 || y === 11 ? 'N' : 'n'
+  g[16][13] = 'y'
+  for (const wx of [4, 17]) {
+    for (let y = 10; y <= 14; y++) {
+      for (let x = wx; x <= wx + 4; x++) {
+        g[y][x] = x === wx || x === wx + 4 || y === 10 || y === 14 ? 'b' : x === wx + 2 || y === 12 ? 'N' : 'u'
+      }
+    }
+  }
+  return g.map((row) => row.join(''))
+}
 
 const ART: Record<SpriteName, string[]> = {
   player: [
@@ -289,6 +361,19 @@ const ART: Record<SpriteName, string[]> = {
     'EweeeeE',
     'EweeeeE',
     '.EEEEE.',
+  ],
+  carreta: carretaArt(),
+  casita: casitaArt(),
+  vaca: [
+    '.k..k..........',
+    '.kwwk..........',
+    'kwwkw.wwwkkwww.',
+    'pwwwwwwwkkkwwwk',
+    '.ppwwwwwwkwwwwk',
+    '....wkwwwwwwkw.',
+    '....wwwwwwwwww.',
+    '....w.w....w.w.',
+    '....k.k....k.k.',
   ],
 }
 

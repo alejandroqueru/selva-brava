@@ -14,13 +14,14 @@ import {
 } from './data'
 import { Rng } from './rng'
 import { drawSprite, sprites, type Sprite } from './sprites'
-import { BORDER, WORLD_H, WORLD_W, renderWorld } from './world'
+import { CHUNK, World } from './world'
 
 export const VIEW_W = 480
 export const VIEW_H = 270
 
 const FONT = '8px "Press Start 2P", monospace'
-const MAX_ENEMIES = 170
+const MAX_ENEMIES = 230
+const FAR_AWAY = 460
 
 interface Enemy {
   def: AnimalDef
@@ -40,6 +41,7 @@ interface Enemy {
   dy: number
   phase: number
   left: boolean
+  wet: boolean
 }
 
 interface Shot {
@@ -136,15 +138,15 @@ type State = 'playing' | 'upgrade' | 'paused' | 'over'
 export class Game {
   private ctx: CanvasRenderingContext2D
   private rng: Rng
-  private world: HTMLCanvasElement
+  private world: World
   private sp = sprites()
   private raf = 0
   private last = 0
   private hudTimer = 0
   private state: State = 'playing'
 
-  private px = WORLD_W / 2
-  private py = WORLD_H / 2
+  private px = CHUNK / 2
+  private py = CHUNK / 2
   private faceX = 1
   private faceY = 0
   private moving = false
@@ -200,7 +202,10 @@ export class Game {
     this.ctx = canvas.getContext('2d')!
     this.ctx.imageSmoothingEnabled = false
     this.rng = new Rng(seed)
-    this.world = renderWorld(seed)
+    this.world = new World(seed)
+    const [startX, startY] = this.world.findDry(this.px, this.py)
+    this.px = startX
+    this.py = startY
     this.showBanner('RONDA 1')
     this.bind()
   }
@@ -266,6 +271,7 @@ export class Game {
     this.spawnTimer = 1.2
     const boss = this.round % 5 === 0
     if (boss) this.spawnJaguar()
+    else if (this.round >= 2) this.spawnHorde()
     this.showBanner(boss ? `RONDA ${this.round} · ¡JAGUAR!` : `RONDA ${this.round}`)
     this.state = 'playing'
     this.last = performance.now()
@@ -351,42 +357,55 @@ export class Game {
       this.faceX = ix
       this.faceY = iy
     }
-    const speed = 72 * (1 + 0.12 * this.levels.botas) * (this.buffs.pipa > 0 ? 1.5 : 1)
-    this.px = clamp(this.px + ix * speed * dt, BORDER + 6, WORLD_W - BORDER - 6)
-    this.py = clamp(this.py + iy * speed * dt, BORDER + 8, WORLD_H - BORDER - 8)
+    const wet = this.world.isWater(this.px, this.py) ? 0.6 : 1
+    const speed = 72 * (1 + 0.12 * this.levels.botas) * (this.buffs.pipa > 0 ? 1.5 : 1) * wet
+    this.px += ix * speed * dt
+    this.py += iy * speed * dt
   }
 
   private get difficulty() {
     const r = this.round - 1
     return {
-      hp: 1 + r * 0.14,
-      speed: 1 + Math.min(r, 20) * 0.012,
-      dmg: 1 + r * 0.05,
+      hp: 1 + r * 0.16,
+      speed: 1 + Math.min(r, 20) * 0.015,
+      dmg: 1 + r * 0.06,
     }
   }
 
   private updateSpawns(dt: number) {
     this.spawnTimer -= dt
     if (this.spawnTimer > 0) return
-    this.spawnTimer = Math.max(0.22, 1.7 - this.round * 0.06)
+    this.spawnTimer = Math.max(0.16, 1.3 - this.round * 0.06)
     if (this.enemies.length >= MAX_ENEMIES) return
+    this.spawnGroup()
+    if (this.round >= 3 && this.rng.next() < Math.min(0.6, this.round * 0.05)) this.spawnGroup()
+  }
 
+  private spawnGroup() {
     const pool = ANIMALS.filter((a) => a.from <= this.round)
     const def = this.rng.weighted(pool, (a) => a.weight)
     const [x, y] = this.spawnPoint()
-    const n = def.pack ? Math.min(this.rng.int(def.pack[0], def.pack[1]), 1 + Math.ceil(this.round / 2)) : 1
+    const n = def.pack ? Math.min(this.rng.int(def.pack[0], def.pack[1]), 2 + Math.ceil(this.round / 2)) : 1
     for (let i = 0; i < n; i++) {
       this.addEnemy(def, x + this.rng.range(-14, 14), y + this.rng.range(-14, 14))
+    }
+  }
+
+  private spawnHorde() {
+    const pool = ANIMALS.filter((a) => a.from <= this.round && a.behavior !== 'tank')
+    const n = Math.min(4 + this.round, 24)
+    const offset = this.rng.range(0, Math.PI * 2)
+    for (let i = 0; i < n; i++) {
+      const def = this.rng.weighted(pool, (a) => a.weight)
+      const ang = offset + (i / n) * Math.PI * 2
+      this.addEnemy(def, this.px + Math.cos(ang) * 230, this.py + Math.sin(ang) * 150)
     }
   }
 
   private spawnPoint(): [number, number] {
     const ang = this.rng.range(0, Math.PI * 2)
     const dist = this.rng.range(250, 300)
-    return [
-      clamp(this.px + Math.cos(ang) * dist, BORDER + 4, WORLD_W - BORDER - 4),
-      clamp(this.py + Math.sin(ang) * dist, BORDER + 4, WORLD_H - BORDER - 4),
-    ]
+    return [this.px + Math.cos(ang) * dist, this.py + Math.sin(ang) * dist]
   }
 
   private addEnemy(def: AnimalDef, x: number, y: number, hpMult = 1) {
@@ -410,6 +429,7 @@ export class Game {
       dy: 0,
       phase: this.rng.range(0, Math.PI * 2),
       left: x > this.px,
+      wet: false,
     })
   }
 
@@ -500,8 +520,16 @@ export class Game {
         }
       }
 
-      e.x = clamp(e.x + vx * dt, BORDER, WORLD_W - BORDER)
-      e.y = clamp(e.y + vy * dt, BORDER, WORLD_H - BORDER)
+      const flies = e.def.behavior === 'fly' || e.def.behavior === 'swarm'
+      e.wet = !flies && this.world.isWater(e.x, e.y)
+      const water = e.wet ? (e.def.id === 'cocodrilo' ? 1.8 : 0.6) : 1
+      e.x += vx * dt * water
+      e.y += vy * dt * water
+      if (dist > FAR_AWAY) {
+        const [nx, ny] = this.spawnPoint()
+        e.x = nx
+        e.y = ny
+      }
       if (Math.abs(vx) > 1) e.left = vx < 0
 
       if (dist < e.def.radius + 6 && e.touchCd <= 0) {
@@ -742,8 +770,8 @@ export class Game {
   private dropFood(def: FoodDef, x: number, y: number) {
     this.foods.push({
       def,
-      x: clamp(x, BORDER + 8, WORLD_W - BORDER - 8),
-      y: clamp(y, BORDER + 8, WORLD_H - BORDER - 8),
+      x,
+      y,
       life: 18,
     })
   }
@@ -874,13 +902,13 @@ export class Game {
 
   private draw() {
     const ctx = this.ctx
-    const camX = Math.round(clamp(this.px - VIEW_W / 2, 0, WORLD_W - VIEW_W))
-    const camY = Math.round(clamp(this.py - VIEW_H / 2, 0, WORLD_H - VIEW_H))
+    const camX = Math.round(this.px - VIEW_W / 2)
+    const camY = Math.round(this.py - VIEW_H / 2)
     const sx = (x: number) => x - camX
     const sy = (y: number) => y - camY
     const now = performance.now() / 1000
 
-    ctx.drawImage(this.world, camX, camY, VIEW_W, VIEW_H, 0, 0, VIEW_W, VIEW_H)
+    this.world.draw(ctx, camX, camY, VIEW_W, VIEW_H)
 
     if (this.levels.chile > 0) {
       const r = this.chileRadius
@@ -918,6 +946,7 @@ export class Game {
           flip: !e.left,
           flash: e.flash > 0,
         })
+        if (e.wet) wade(ctx, sx(e.x), sy(e.y) + e.sprite.h / 2, e.sprite.w, now)
         if (e.def.behavior === 'boss' || e.def.behavior === 'tank') {
           const w = e.sprite.w
           ctx.fillStyle = '#14110f'
@@ -934,6 +963,7 @@ export class Game {
         const bob = this.moving ? Math.round(Math.sin(now * 14)) : 0
         shadow(ctx, sx(this.px), sy(this.py) + 8, 5)
         drawSprite(ctx, this.sp.player, sx(this.px), sy(this.py) + bob, { flip: this.faceX < 0 })
+        if (this.world.isWater(this.px, this.py)) wade(ctx, sx(this.px), sy(this.py) + 8, 14, now)
         if (this.levels.machete > 0 && this.slashes.length === 0) {
           const side = this.faceX < 0 ? -1 : 1
           drawHeld(ctx, this.sp.machete, sx(this.px) + side * 5, sy(this.py) + 2 + bob, side > 0 ? 1.15 : Math.PI - 1.15)
@@ -1064,6 +1094,16 @@ function drawHeld(ctx: CanvasRenderingContext2D, s: Sprite, x: number, y: number
   ctx.rotate(angle + Math.PI / 4)
   ctx.drawImage(s.img, 0, -s.h)
   ctx.restore()
+}
+
+function wade(ctx: CanvasRenderingContext2D, x: number, bottom: number, w: number, now: number) {
+  const left = Math.round(x - w / 2) - 1
+  const top = Math.round(bottom) - 5
+  ctx.fillStyle = '#3f8fd0'
+  ctx.fillRect(left, top, w + 2, 6)
+  ctx.fillStyle = '#9fd3f2'
+  const shift = Math.floor(now * 6) % 3
+  for (let i = shift; i < w + 2; i += 3) ctx.fillRect(left + i, top, 2, 1)
 }
 
 function shadow(ctx: CanvasRenderingContext2D, x: number, y: number, w: number) {
