@@ -19,9 +19,9 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 2. **Pagá la entrada (1 XLM)**. El contrato abre tu **expedición** y genera una **semilla aleatoria on-chain** que decide el mapa, las oleadas de animales y las comidas.
 3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Tus armas atacan solas:
    - 🗡️ **Machete**: machetazo automático al animal más cercano.
-   - 🪀 **Honda de jocotes**: dispara al más cercano.
+   - **Honda de jocotes**: dispara jocotes al más cercano.
    - 🧨 **Bombetas** y 🌶️ **aura de chile**: se desbloquean como mejoras.
-4. Cada ronda dura **30 s**. Al superarla elegís una mejora entre 3: armas, 🥾 botas de hule, ❤️ corazón tico, 👒 sombrero de lona u 👃 olfato de comida.
+4. Cada ronda dura **30 s**. Al superarla elegís una mejora entre 3: armas, 🩴 **chancletas** (+12 % velocidad), ❤️ **cachique** (+20 vida máxima), 👒 **chonete** (−10 % daño) o 🤲 **agarrado** (agarrás comida de más lejos).
 5. **Cada 5 rondas llega el 🐆 jaguar**, el jefe. De noche (ronda 18 en adelante) salen las luciérnagas.
 6. **Cuando caés o te rendís, cobrás.** El contrato te paga según las rondas superadas.
 
