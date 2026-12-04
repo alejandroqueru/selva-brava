@@ -15,6 +15,9 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    "paths": {
+      "stellar-sdk-v16": ["./node_modules/passkey-kit/node_modules/@stellar/stellar-sdk/lib/esm/index.d.ts"]
+    },
 
     /* Linting */
     "noUnusedLocals": true,
