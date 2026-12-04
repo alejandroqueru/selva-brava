@@ -1,5 +1,156 @@
 # 🌿 Selva Brava
 
-Survivor pixel-art en la selva de Costa Rica, on-chain en Stellar: pagás la entrada, sobrevivís a la fauna brava ronda tras ronda y cobrás más entre más aguantés.
+> **Pagás la entrada, sobrevivís a la fauna brava de Costa Rica ronda tras ronda y cobrás más entre más aguantés.**
 
-> 🚧 En construcción — Pura Vida Bootcamp.
+Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los animales llegan en oleadas, tus armas atacan solas y las comidas típicas te dan bonificaciones. La economía (entrada, semilla de la partida, validación y premio) vive en un contrato inteligente en **Stellar Soroban**.
+
+| | |
+|---|---|
+| 🎮 **Jugar** | **https://alejandroqueru.github.io/selva-brava/** |
+| 📜 **Contrato (Testnet)** | [`CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y`](https://stellar.expert/explorer/testnet/contract/CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y) |
+| 💰 Entrada | 1 XLM de Testnet · pozo inicial de 9000 XLM |
+| 🦀 Stack | Rust + soroban-sdk 26 · React + Vite + TypeScript + Canvas · Stellar Wallets Kit |
+
+---
+
+## 🕹️ Cómo se juega
+
+1. **Conectá tu wallet** (Freighter, xBull, Lobstr, Albedo, Hana…) en **Testnet**. Si no tenés XLM, usá [Friendbot](https://lab.stellar.org/account/fund?$=network$id=testnet).
+2. **Pagá la entrada (1 XLM)**. El contrato abre tu **expedición** y genera una **semilla aleatoria on-chain** que decide el mapa, las oleadas de animales y las comidas.
+3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Tus armas atacan solas:
+   - 🗡️ **Machete**: machetazo automático al animal más cercano.
+   - 🪀 **Honda de jocotes**: dispara al más cercano.
+   - 🧨 **Bombetas** y 🌶️ **aura de chile**: se desbloquean como mejoras.
+4. Cada ronda dura **30 s**. Al superarla elegís una mejora entre 3: armas, 🥾 botas de hule, ❤️ corazón tico, 👒 sombrero de lona u 👃 olfato de comida.
+5. **Cada 5 rondas llega el 🐆 jaguar**, el jefe. De noche (ronda 18 en adelante) salen las luciérnagas.
+6. **Cuando caés o te rendís, cobrás.** El contrato te paga según las rondas superadas.
+
+También hay un modo **🎮 Practicar gratis** sin wallet, para que cualquiera pruebe el juego.
+
+### 🐾 Fauna brava (los animales no salen lastimados: solo se espantan)
+
+| Animal | Desde | Cómo ataca |
+|---|---|---|
+| Zancudo | Ronda 1 | En enjambre, zigzaguea |
+| Mapache | Ronda 1 | Te persigue |
+| Pizote | Ronda 2 | Llega en manada |
+| Rana venenosa | Ronda 3 | A saltos rápidos |
+| Terciopelo | Ronda 4 | Se prepara y lanza un ataque relámpago |
+| Lapa roja | Ronda 5 | Vuela en curvas |
+| Mono congo | Ronda 6 | Te tira frutas desde lejos (¡AUUU!) |
+| Danta | Ronda 8 | Tanque lento y resistente |
+| Cocodrilo del Tárcoles | Ronda 12 | Tanque que pega duro |
+| 🐆 **Jaguar** | Cada 5 rondas | Jefe: acecha y se abalanza |
+
+### 🍽️ Comidas típicas (bonificadores)
+
+| Comida | Efecto |
+|---|---|
+| **Gallo pinto** | +35 de vida |
+| **Tamal** | **+5 % a la recompensa on-chain** (cuenta uno por ronda superada, máximo 10 = +50 %) |
+| **Chifrijo** | Daño x2 por 10 s |
+| **Agua de pipa** | Velocidad +50 % por 10 s y +10 de vida |
+| **Café chorreado** | Ataques el doble de rápido por 10 s |
+
+El jaguar siempre suelta un tamal y un gallo pinto cuando se espanta.
+
+### 💰 Recompensa (entre más rondas, más ganás)
+
+Multiplicador sobre la entrada: `base(r) = 1000·(r−2) + 50·(r−2)²` puntos básicos desde la ronda 3, por `(1 + 5 % × tamales)`.
+
+| Rondas superadas | Multiplicador | Cobrás (entrada 1 XLM) |
+|---|---|---|
+| 0–2 | x0 | 0 |
+| 3 | x0.105 | 0.105 XLM |
+| 5 | x0.345 | 0.345 XLM |
+| 8 | x0.78 | 0.78 XLM |
+| **10** | **x1.12** | **1.12 XLM ← recuperás la entrada** |
+| 15 | x2.145 | 2.145 XLM |
+| 20 | x3.42 | 3.42 XLM |
+| 30 | x6.72 | 6.72 XLM (10.08 con 10 tamales) |
+
+Ningún cobro puede llevarse más del **50 % del pozo**, así el contrato nunca se queda sin fondos.
+
+---
+
+## ⏳ Cómo usé el TTL (y por qué)
+
+| Dato | Storage | TTL | Cuándo se extiende | Por qué |
+|---|---|---|---|---|
+| `Config`, `Global` | **instance** | 30 días | En cada `enter`/`claim`/`fund`, solo si quedan < 29 días | Configuración y contadores: el contrato (y su WASM) debe vivir mientras alguien juegue. |
+| `Expedition(jugador)` | **temporary** | **720 ledgers ≈ 1 hora, fijo** | **Nunca** se extiende | Es el **plazo de la partida**: tenés una hora desde que pagás para jugar y cobrar. Si no cobrás, la entrada expira sola y **queda en el pozo** para los demás. Es efímera, así que no tiene sentido pagar renta persistente; y nadie tiene que limpiarla. |
+| `Player(jugador)` | **persistent** | 60 días | Al jugar, solo si quedan < 30 días | Tu historial (mejor ronda, ganado, pagado, tamales) no debe perderse, pero tampoco se paga renta eterna por cuentas inactivas. |
+| `Leaderboard` | **persistent** | 90 días | Al mejorarla **y en cada entrada** si quedan < 60 días | El dato compartido más valioso: se mantiene vivo mientras haya actividad, aunque nadie lo supere. |
+
+### Decisiones clave
+
+- **El TTL es parte de las reglas:** la expedición temporal es el reloj de la partida. El frontend muestra el **"PLAZO ON-CHAIN"** en el HUD con la cuenta regresiva real (`expires_at` contra el último ledger).
+- **El TTL de la expedición no se renueva a propósito.** Si cada acción lo extendiera, alguien podría dejar una expedición abierta para siempre. Con un plazo fijo, toda entrada se resuelve en una hora: cobrada o perdida.
+- **Antitrampa con ledgers:** como el juego corre en el navegador, el contrato no puede ver la partida. Sí puede exigir que el tiempo sea posible: `claim` rechaza (`TooFast`) si `rondas × 5 ledgers > ledgers transcurridos desde enter`, porque una ronda dura 30 s ≈ 6 ledgers. También limita los tamales a uno por ronda y a 10 en total, las rondas a 30, y el premio al 50 % del pozo.
+- **Umbral + extensión** (`extend_ttl(threshold, extend_to)`): las entradas largas solo se extienden cuando bajan del umbral, así no se paga una extensión en cada transacción. Hay tests que lo demuestran.
+- **Las vistas no extienden TTL** porque se usan por simulación.
+
+> ℹ️ **Honestidad técnica:** el puntaje lo reporta el cliente. La validación por tiempo y los topes limitan lo que alguien podría ganar con trampa, pero no lo eliminan. Para dinero real habría que agregar una prueba de la partida (por ejemplo, repetir en el servidor las entradas del jugador con la semilla on-chain) o un oráculo. Para Testnet y el bootcamp es un equilibrio razonable.
+
+Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contracts/selva/src/lib.rs) (reglas), [`test.rs`](contracts/selva/src/test.rs) (19 tests).
+
+---
+
+## 📜 Contrato
+
+**Dirección en Testnet:** `CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y`
+**Token:** XLM nativo (SAC `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`)
+
+| Función | Descripción |
+|---|---|
+| `__constructor(admin, token, entry_fee)` | Configura el juego. |
+| `enter(player) -> Expedition` | Cobra la entrada, genera la semilla y abre la expedición temporal. |
+| `claim(player, rounds, tamales) -> ClaimResult` | Valida, calcula y paga el premio; actualiza historial y tabla. |
+| `fund(from, amount)` | Cualquiera puede donar al pozo. |
+| `config()`, `pool()`, `get_expedition(p)`, `get_player(p)`, `leaderboard()`, `stats()`, `preview(r, t)` | Lecturas. |
+| `set_entry_fee`, `withdraw`, `upgrade` | Solo admin. |
+
+**Errores:** `1 NoExpedition`, `2 ExpeditionInProgress`, `3 InvalidRounds`, `4 InvalidTamales`, `5 TooFast`, `6 InvalidAmount`.
+
+### Desde la CLI
+
+```bash
+ID=CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y
+stellar keys generate yo --network testnet --fund
+stellar contract invoke --id $ID --source yo --network testnet -- enter --player yo
+# …esperá al menos rondas × 25 s…
+stellar contract invoke --id $ID --source yo --network testnet -- claim --player yo --rounds 3 --tamales 1
+stellar contract invoke --id $ID --source yo --network testnet -- leaderboard
+```
+
+---
+
+## 🛠️ Desarrollo local
+
+```bash
+cargo test                 # 19 tests del contrato
+./scripts/deploy.sh        # compila, despliega en Testnet y fondea el pozo
+
+cd frontend
+npm install
+npm run dev                # http://localhost:5173
+```
+
+## 📁 Estructura
+
+```text
+contracts/selva/src
+├── lib.rs        # entrada, cobro, antitrampa, fórmula de premio
+├── storage.rs    # estrategia de TTL
+├── types.rs · errors.rs
+└── test.rs
+frontend/src
+├── game/         # motor survivor: sprites pixel art, mundo, fauna, comidas, armas
+├── components/   # lobby, HUD, mejoras, fin de partida
+├── stellar.ts    # Soroban RPC
+└── wallet.ts     # Stellar Wallets Kit
+```
+
+---
+
+Hecho con 🌿, gallo pinto y ☕ chorreado para el **Pura Vida Bootcamp** 🇨🇷
