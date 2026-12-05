@@ -43,6 +43,21 @@ export type SpriteName =
   | 'danta'
   | 'cocodrilo'
   | 'jaguar'
+  | 'jaguarB'
+  | 'jaguarAtk'
+  | 'oso'
+  | 'osoB'
+  | 'boa'
+  | 'boaB'
+  | 'vampiro'
+  | 'vampiroB'
+  | 'murcielago'
+  | 'saino'
+  | 'sainoB'
+  | 'sainito'
+  | 'cocorey'
+  | 'cocoreyB'
+  | 'cocoreyAtk'
   | 'gallopinto'
   | 'tamal'
   | 'chifrijo'
@@ -263,6 +278,165 @@ const ART: Record<SpriteName, string[]> = {
     '...y.y....y.y...',
     '...y.y....y.y...',
     '...k.k....k.k...',
+  ],
+  // ---------------------------------------------------------------- jefes
+  jaguarB: [
+    '.y..y...........',
+    'yyyyyy..........',
+    'ykyykyyyyyyyyy..',
+    'yyyyyyyByyByyyy.',
+    'mxyyyByyyyyByyyy',
+    '.myyyyyByyByyyy.y',
+    '..yyyByyyyyyBy..y',
+    '..yyyyyyyyyyyy.y.',
+    '..y...y..y...y..',
+    '..y...y..y...y..',
+    '..k...k..k...k..',
+  ],
+  jaguarAtk: [
+    '..y..y..............',
+    '.yyyyyy.............',
+    'yykyykyyyyyyyyyy....',
+    'yyyyyyyyByyByyyyy...',
+    'mxyyyyByyyyyByyyyyy.',
+    '.myyyyyyByyByyyyy..y',
+    'yy.yyyByyyyyyByy..y.',
+    'k...yyyyyyyyyyy.yy..',
+    '.............yy.....',
+    '..............k.....',
+  ],
+  oso: [
+    '..................NNN....',
+    '................NNnnNN...',
+    '.........ccccc.NnnnnnNN..',
+    '......cccqkkkkcNnnnnnnN..',
+    'NNNNNckcqkkkcccccnnnnnN..',
+    '.NNNNccqkkcccccccccnnnN..',
+    '.....cqkcccccccccccnnN...',
+    '......ccccccccccccccC....',
+    '......qq.kk....CC..CC....',
+    '......kk.kk....kk..kk....',
+  ],
+  osoB: [
+    '..................NNN....',
+    '................NNnnNN...',
+    '.........ccccc.NnnnnnNN..',
+    '......cccqkkkkcNnnnnnnN..',
+    'NNNNNckcqkkkcccccnnnnnN..',
+    '.NNNNccqkkcccccccccnnnN..',
+    '.....cqkcccccccccccnnN...',
+    '......ccccccccccccccC....',
+    '.......qq.kk..CC....CC...',
+    '.......kk.kk..kk....kk...',
+  ],
+  boa: [
+    '...GGGGG..',
+    '.GGgvgvgG.',
+    'GkgggggggG',
+    'GgggvgggvG',
+    '.GGgggggG.',
+    '...GGGGG..',
+  ],
+  boaB: [
+    '....GGGGG..',
+    '..GGgvgvgG.',
+    '.GkgggggggG',
+    'rrgggvgggvG',
+    '..GGgggggG.',
+    '....GGGGG..',
+  ],
+  vampiro: [
+    'kk.........j..j.........kk',
+    '.kkk.......jjjj.......kkk.',
+    '..kjjk....jjjjjj....kjjk..',
+    '..kjjjjk..jrjjrj..kjjjjk..',
+    '...kjjjjjjjjjjjjjjjjjjk...',
+    '....kjjjjjjwjjwjjjjjjk....',
+    '.....kkjjjjjjjjjjjjkk.....',
+    '.......kk.jjjjjj.kk.......',
+    '...........j..j...........',
+  ],
+  vampiroB: [
+    '...........j..j...........',
+    '...........jjjj...........',
+    '..........jjjjjj..........',
+    '..........jrjjrj..........',
+    '....kkjjjjjjjjjjjjjjkk....',
+    '..kkjjjjjjjwjjwjjjjjjjkk..',
+    '.kjjjjjjkjjjjjjjjkjjjjjjk.',
+    'kjjjjkk...jjjjjj...kkjjjjk',
+    'kjkk.......j..j.......kkjk',
+  ],
+  murcielago: [
+    'kk.....kk',
+    '.kj.j.jk.',
+    '..jjrjj..',
+    '...jjj...',
+  ],
+  saino: [
+    '.......C.C.C.C......',
+    '.....CCCCCCCCCCC....',
+    '...CCCCCCCCCCCCCCC..',
+    '.CkCCCCCCCCCCCCCCCC.',
+    'nCCCCCqqCCCCCCCCCCCC',
+    'nwCCCCCqqCCCCCCCCCC.',
+    '.CCCCCCCqqCCCCCCCCC.',
+    '..CCCCCCCCCCCCCCCC..',
+    '...CC.CC.....CC.CC..',
+    '...kk.kk.....kk.kk..',
+  ],
+  sainoB: [
+    '.......C.C.C.C......',
+    '.....CCCCCCCCCCC....',
+    '...CCCCCCCCCCCCCCC..',
+    '.CkCCCCCCCCCCCCCCCC.',
+    'nCCCCCqqCCCCCCCCCCCC',
+    'nwCCCCCqqCCCCCCCCCC.',
+    '.CCCCCCCqqCCCCCCCCC.',
+    '..CCCCCCCCCCCCCCCC..',
+    '....CC.CC...CC.CC...',
+    '....kk.kk...kk.kk...',
+  ],
+  sainito: [
+    '...CCCCCC..',
+    '.CkCCCCCCC.',
+    'nCCCqCCCCCC',
+    'nwCCCqCCCC.',
+    '..C.C..C.C.',
+    '..k.k..k.k.',
+  ],
+  cocorey: [
+    '.........G.G.G.G.G.G..........',
+    '......GGGGGGGGGGGGGGGGGG......',
+    '..GGGGgkgggGgggGgggGgggGGG....',
+    'GGGgggggggggggggggggggggggGGG.',
+    'wGwGwGwGgggggggggggggggggggGGG',
+    'GGGGGGGGGGgggggggggggggggggGG.G',
+    '.....GGGGGGGGGGGGGGGGGGGGGG..GG',
+    '......GG..GG.........GG..GG...',
+    '......kk..kk.........kk..kk...',
+  ],
+  cocoreyB: [
+    '.........G.G.G.G.G.G..........',
+    '......GGGGGGGGGGGGGGGGGG......',
+    '..GGGGgkgggGgggGgggGgggGGG....',
+    'GGGgggggggggggggggggggggggGGG.',
+    'wGwGwGwGgggggggggggggggggggGGG',
+    'GGGGGGGGGGgggggggggggggggggGG.G',
+    '.....GGGGGGGGGGGGGGGGGGGGGG..GG',
+    '.......GG..GG.......GG..GG....',
+    '.......kk..kk.......kk..kk....',
+  ],
+  cocoreyAtk: [
+    'GGGGG....G.G.G.G.G.G..........',
+    'GgggGG.GGGGGGGGGGGGGGGGG......',
+    '.wGwGGGGgkgggGgggGgggGgggGG...',
+    '....GgggggggggggggggggggggGGG.',
+    '..rrrGgggggggggggggggggggggGGG',
+    'wGwGwGgggggggggggggggggggGG..G',
+    'GGGGGGGGGGGGGGGGGGGGGGGGG...GG',
+    '......GG..GG.........GG..GG...',
+    '......kk..kk.........kk..kk...',
   ],
   gallopinto: [
     '..llllll..',

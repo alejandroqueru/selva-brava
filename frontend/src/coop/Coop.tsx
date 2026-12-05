@@ -417,7 +417,7 @@ export function Coop(p: Props) {
         if ((e as { code?: number }).code !== 10) throw e
         const old = await getPot(p.address)
         if (old && old.players.length >= old.size)
-          throw new Error('Tenés un fondo de otra partida que ya arrancó y no se ha repartido. Se libera solo en menos de una hora.')
+          throw new Error('Tenés un fondo de otra partida que ya arrancó y no se ha repartido. Se libera solo en menos de 30 minutos.')
         setBusy('Devolviendo un fondo viejo…')
         await potCancel(p.address, setBusy)
         await potOpen(p.address, ids.length, settings.difficulty, stakeStroops, setBusy)
@@ -740,8 +740,8 @@ export function Coop(p: Props) {
               <Rule icon={<SpriteIcon name="zancudo" scale={2} />} title="Una horda para cada uno">
                 Cada jugador atrae su propia horda: cuantos más sean, más animales.
               </Rule>
-              <Rule icon={<SpriteIcon name="jaguar" scale={1} />} title="El jaguar es de todos">
-                Cada 5 rondas aparece un jaguar que aguanta más según el tamaño del equipo.
+              <Rule icon={<SpriteIcon name="jaguar" scale={1} />} title="Los jefes son de todos">
+                Cada 5 rondas llega un jefe distinto (jaguar, oso caballo, boa…) que aguanta más según el tamaño del equipo.
               </Rule>
               <Rule icon={<SpriteIcon name="heart" scale={2} />} title="Nadie se queda atrás">
                 Si caés, un compañero a tu lado por 3 s te reanima. Tenés 60 s; si no, volvés en la próxima ronda.

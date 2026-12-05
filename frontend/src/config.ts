@@ -22,7 +22,7 @@ export const MAX_ROUNDS = 30
 export const MIN_LEDGERS_PER_ROUND = 5
 export const TAMAL_BONUS_BPS = 500
 export const MAX_TAMALES = 10
-export const EXPEDITION_TTL = 720
+export const EXPEDITION_TTL = 360
 
 export function multiplierBps(rounds: number, tamales: number): number {
   if (rounds < MIN_ROUNDS_TO_WIN) return 0

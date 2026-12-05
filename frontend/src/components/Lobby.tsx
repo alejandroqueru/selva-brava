@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ANIMALS, FOODS, JAGUAR, UPGRADES, type Behavior } from '../game/data'
+import { ANIMALS, BOSSES, FOODS, UPGRADES, type Behavior } from '../game/data'
 import { EXPLORER, CONTRACT_ID, fmtXlm, multiplierBps, STROOPS, MAX_TAMALES } from '../config'
 import type { SpriteName } from '../game/sprites'
 import type { BraveEntry, Expedition, GlobalStats, PlayerStats } from '../stellar'
@@ -58,7 +58,7 @@ export function Lobby(p: Props) {
   const mm = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
   const tiles: TileDef[] = [
-    { id: 'fauna', name: 'Fauna', sub: `${ANIMALS.length + 1} animales`, sprite: 'jaguar', badge: String(ANIMALS.length + 1), tone: 'orange' },
+    { id: 'fauna', name: 'Fauna', sub: `${ANIMALS.length + BOSSES.length} animales`, sprite: 'jaguar', badge: String(ANIMALS.length + BOSSES.length), tone: 'orange' },
     { id: 'comidas', name: 'Comidas', sub: `${FOODS.length} típicas`, sprite: 'gallopinto', badge: String(FOODS.length), tone: 'yellow' },
     { id: 'mejoras', name: 'Mejoras', sub: 'Armas y objetos', sprite: 'machete', badge: String(UPGRADES.length), tone: 'purple' },
     { id: 'premios', name: 'Premios', sub: `Hasta ${fmtXlm(maxReward)} XLM`, sprite: 'tamal', tone: 'gold' },
@@ -271,9 +271,17 @@ function InfoBody({ info, fee, player }: { info: Info; fee: number; player: Play
       return (
         <>
           <ul className="info-grid">
-            {[...ANIMALS, JAGUAR].map((a) => (
+            {ANIMALS.map((a) => (
               <Row key={a.id} icon={<SpriteIcon name={a.id} scale={3} />} title={a.name}>
-                {a.behavior === 'boss' ? 'Cada 5 rondas' : `Desde la ronda ${a.from}`} · {BEHAVIOR[a.behavior]}
+                Desde la ronda {a.from} · {BEHAVIOR[a.behavior]}
+              </Row>
+            ))}
+          </ul>
+          <h3 className="info-sub">Jefes · uno distinto cada 5 rondas</h3>
+          <ul className="info-grid">
+            {BOSSES.map((b) => (
+              <Row key={b.id} icon={<SpriteIcon name={b.id} scale={3} fit={48} />} title={b.name}>
+                Ronda {b.round} · {b.attacks.join(' · ')}
               </Row>
             ))}
           </ul>
@@ -372,7 +380,7 @@ function InfoBody({ info, fee, player }: { info: Info; fee: number; player: Play
             {fmtXlm(fee)} XLM. El contrato abre tu expedición y saca una semilla aleatoria on-chain para el mapa.
           </Row>
           <Row icon="🌿" title="2. Sobreviví">
-            Rondas de 30 s. Tus armas atacan solas; vos esquivás y agarrás comida. Cada 5 rondas llega el jaguar.
+            Rondas de 30 s. Tus armas atacan solas; vos esquivás y agarrás comida. Cada 5 rondas llega un jefe distinto, con ataques que se avisan en rojo en el suelo.
           </Row>
           <Row icon="⬆️" title="3. Mejorá">
             Al superar una ronda elegís una mejora. El mapa es infinito: lagos, potreros, selva y carretas.
@@ -381,7 +389,7 @@ function InfoBody({ info, fee, player }: { info: Info; fee: number; player: Play
             Al caer o rendirte cobrás según las rondas superadas. El contrato revisa que el tiempo alcance.
           </Row>
           <Row icon="⏳" title="TTL de la expedición">
-            Dura ~1 hora en almacenamiento temporal. Si no cobrás antes, vence y la entrada queda en el pozo.
+            Dura ~30 minutos en almacenamiento temporal. Si no cobrás antes, vence y la entrada queda en el pozo.
           </Row>
         </ul>
       )

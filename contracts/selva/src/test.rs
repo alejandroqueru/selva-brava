@@ -169,7 +169,7 @@ fn rejects_impossible_rounds_and_tamales() {
     let t = setup();
     let p = player(&t);
     t.game.enter(&p);
-    advance(&t, 500);
+    advance(&t, 200);
     assert_eq!(
         t.game.try_claim(&p, &(MAX_ROUNDS + 1), &0),
         Err(Ok(Error::InvalidRounds))
@@ -254,7 +254,7 @@ fn admin_can_change_fee() {
 // ------------------------------------------------------------------ TTL
 
 #[test]
-fn expedition_lives_in_temporary_storage_for_one_hour() {
+fn expedition_lives_in_temporary_storage_for_half_an_hour() {
     let t = setup();
     let p = player(&t);
     t.game.enter(&p);
@@ -500,7 +500,7 @@ fn coop_board_sorted_unique_and_capped() {
 }
 
 #[test]
-fn coop_run_lives_one_hour_in_temporary_storage() {
+fn coop_run_lives_half_an_hour_in_temporary_storage() {
     let t = setup();
     let (host, mates) = team(&t, 2);
     t.game.coop_start(&host, &mates, &2, &0);
@@ -704,7 +704,7 @@ fn pot_payout_is_capped_to_half_the_pool() {
 }
 
 #[test]
-fn pot_lives_one_hour_in_temporary_storage() {
+fn pot_lives_half_an_hour_in_temporary_storage() {
     let t = setup();
     let p = funded_team(&t, 2);
     let pot = t.game.pot_open(&p[0], &2, &0, &FEE);

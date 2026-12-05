@@ -11,7 +11,7 @@
 //! 3. `claim`: el contrato valida que tus rondas sean posibles en el tiempo
 //!    transcurrido (antitrampa por ledgers), calcula el premio y te paga.
 //!
-//! La expedición vive en storage temporal con un plazo de ~1 hora: si no
+//! La expedición vive en storage temporal con un plazo de ~30 minutos: si no
 //! cobrás a tiempo, la selva se queda con tu entrada.
 //!
 //! **Modo cooperativo** (gratis): el anfitrión abre la partida con

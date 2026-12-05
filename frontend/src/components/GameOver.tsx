@@ -90,7 +90,7 @@ export function GameOver({ summary, paid, entryStroops, busy, claimed, error, on
             </button>
             <small className="dim">
               El contrato valida que tus rondas sean posibles en el tiempo transcurrido y te paga
-              desde el pozo. Tenés hasta que venza el plazo on-chain (~1 h desde que pagaste).
+              desde el pozo. Tenés hasta que venza el plazo on-chain (~30 min desde que pagaste).
             </small>
           </>
         )}

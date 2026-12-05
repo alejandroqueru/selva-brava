@@ -3,13 +3,13 @@
 //! | Dato              | Storage    | TTL                         | Por qué |
 //! |-------------------|------------|-----------------------------|---------|
 //! | Config, Global    | instance   | 30 días, renovado al jugar  | El contrato debe vivir mientras se use |
-//! | Expedition        | temporary  | 720 ledgers (~1 h), fijo    | Plazo para jugar y cobrar; si expira, la entrada queda en el pozo |
+//! | Expedition        | temporary  | 360 ledgers (~30 min), fijo | Plazo para jugar y cobrar; si expira, la entrada queda en el pozo |
 //! | Player            | persistent | 60 días, renovado al jugar  | Historial valioso, pero sin renta eterna para inactivos |
 //! | Leaderboard       | persistent | 90 días, renovado al entrar | Dato compartido más importante |
-//! | CoopRun           | temporary  | 720 ledgers (~1 h), fijo    | Plazo para terminar la partida cooperativa |
+//! | CoopRun           | temporary  | 360 ledgers (~30 min), fijo | Plazo para terminar la partida cooperativa |
 //! | CoopBoard         | persistent | 90 días, renovado al usarla | Tablas cooperativas por equipo y dificultad |
 //! | CoopStats         | instance   | igual que Config            | Contadores pequeños |
-//! | CoopPot           | temporary  | 720 ledgers (~1 h), fijo    | Plazo del fondo compartido; si nadie reparte, queda en el pozo |
+//! | CoopPot           | temporary  | 360 ledgers (~30 min), fijo | Plazo del fondo compartido; si nadie reparte, queda en el pozo |
 
 use soroban_sdk::{Address, Env, Vec};
 
@@ -29,9 +29,9 @@ pub const PLAYER_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
 pub const BOARD_BUMP: u32 = 90 * DAY_IN_LEDGERS;
 pub const BOARD_THRESHOLD: u32 = 60 * DAY_IN_LEDGERS;
 
-/// Plazo de una expedición: 720 ledgers ≈ 1 hora. NO se renueva: es un
+/// Plazo de una expedición: 360 ledgers ≈ 30 minutos. NO se renueva: es un
 /// límite duro para jugar y cobrar.
-pub const EXPEDITION_TTL: u32 = 720;
+pub const EXPEDITION_TTL: u32 = 360;
 
 pub const BOARD_SIZE: u32 = 10;
 

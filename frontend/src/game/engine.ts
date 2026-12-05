@@ -1,19 +1,22 @@
 import {
   ANIMALS,
   BUFF_SECONDS,
+  BOSSES,
   FOODS,
-  JAGUAR,
   MAX_ROUNDS,
+  MURCIELAGO,
   ROUND_SECONDS,
   UPGRADES,
+  bossForRound,
   type AnimalDef,
+  type BossDef,
   type FoodDef,
   type FoodId,
   type UpgradeDef,
   type UpgradeId,
 } from './data'
 import { Rng } from './rng'
-import { drawSprite, sprites, teamSprites, TEAM_COLORS, type Sprite } from './sprites'
+import { drawSprite, sprites, teamSprites, TEAM_COLORS, type Sprite, type SpriteName } from './sprites'
 import { CHUNK, World } from './world'
 
 export const VIEW_W = 480
@@ -30,7 +33,7 @@ const SNAP_DT = 1 / 15
 const INPUT_DT = 1 / 20
 const MAX_FX_PER_SNAP = 70
 
-const CAST: AnimalDef[] = [...ANIMALS, JAGUAR]
+const CAST: AnimalDef[] = [...ANIMALS, ...BOSSES, MURCIELAGO]
 const UPGRADE_IDS = UPGRADES.map((u) => u.id)
 const PALETTES = [
   ['#ffffff', '#d9dde0', '#9aa0a6'],
@@ -105,14 +108,82 @@ interface Enemy {
   touchCd: number
   t: number
   cd: number
-  mode: 'move' | 'windup' | 'dash'
+  mode: 'move' | 'windup' | 'dash' | 'act' | 'leap' | 'recover'
   dx: number
   dy: number
   phase: number
   left: boolean
   wet: boolean
   lastHit: Player | null
+  /** Jefes: 0 normal · 1 preparando · 2 atacando · 3 salto o giro. */
+  pose: number
+  /** Altura del salto (se dibuja más arriba y no toca a nadie). */
+  z: number
+  sx: number
+  sy: number
+  ax: number
+  ay: number
+  atk: number
+  step: number
+  trail: { x: number; y: number }[]
 }
+
+const HAZARD_KINDS = ['cone', 'circle', 'coil', 'line', 'lane', 'ring'] as const
+type HazardKind = (typeof HAZARD_KINDS)[number]
+
+/**
+ * Ataque de jefe: primero se avisa en el suelo (`warn` segundos) y luego pega
+ * durante `act` segundos. `a` es el ángulo; `r` el radio o el largo; `w` la
+ * apertura del cono (radianes) o el ancho de la línea.
+ */
+interface Hazard {
+  kind: HazardKind
+  style: number
+  x: number
+  y: number
+  a: number
+  r: number
+  w: number
+  t: number
+  warn: number
+  act: number
+  dmg: number
+  hit: Set<Player>
+}
+
+/** Ataques de los jefes (índices de MOVES). */
+const ATK = {
+  claw: 0,
+  leap: 1,
+  tongue: 2,
+  dig: 3,
+  whip: 4,
+  coil: 5,
+  screech: 6,
+  dive: 7,
+  stampede: 8,
+  charge: 9,
+  bite: 10,
+  spin: 11,
+  waves: 12,
+} as const
+
+/** Por ataque: [preparación (s), pose al preparar, golpe (s), pose al golpear, enfriamiento (s)]. */
+const MOVES: [number, number, number, number, number][] = [
+  [0.5, 1, 0.25, 2, 1.4],
+  [0.4, 1, 0, 3, 2.2],
+  [0.45, 1, 0.45, 2, 1.6],
+  [0.6, 1, 0, 0, 1.6],
+  [0.55, 1, 0.3, 3, 2],
+  [0.5, 1, 0, 0, 2.6],
+  [0.5, 1, 0.3, 1, 2.4],
+  [0.45, 1, 0, 2, 2],
+  [0.6, 1, 0, 0, 2.8],
+  [0.45, 1, 0, 2, 2.2],
+  [0.5, 1, 0.2, 2, 1.6],
+  [0.5, 1, 0.45, 3, 1.8],
+  [1, 2, 0, 0, 3],
+]
 
 interface Shot {
   x: number
@@ -192,7 +263,7 @@ export interface Hud {
   scared: number
   buffs: Buffs
   levels: Levels
-  boss: { hp: number; max: number } | null
+  boss: { hp: number; max: number; name: string; id: SpriteName } | null
   paused: boolean
   team: TeamHud[] | null
   waiting: boolean
@@ -252,6 +323,7 @@ export interface Snapshot {
   es: number[]
   b: number[]
   f: number[]
+  hz: number[]
   fx: FxEvent[]
 }
 
@@ -323,6 +395,7 @@ export class Game {
   private shots: Shot[] = []
   private enemyShots: EnemyShot[] = []
   private bombs: Bomb[] = []
+  private hazards: Hazard[] = []
   private foods: FoodItem[] = []
   private particles: Particle[] = []
   private texts: FloatText[] = []
@@ -454,6 +527,14 @@ export class Game {
     this.emitHud()
     const me = this.me
     return { state: this.state, round: this.round, hp: me.hp, enemies: this.enemies.length, scared: this.scared, foods: this.foods.length, tamales: me.tamales }
+  }
+
+  /** Solo para pruebas: salta al inicio de la ronda `n`. */
+  debugRound(n: number) {
+    this.enemies = []
+    this.hazards = []
+    this.round = n - 1
+    this.nextRound()
   }
 
   destroy() {
@@ -631,6 +712,7 @@ export class Game {
     for (const p of this.living()) this.updateWeapons(p, dt)
     this.updateBombs(dt)
     this.updateShots(dt)
+    this.updateHazards(dt)
     this.updateFoods(dt)
     this.updateFx(dt)
 
@@ -780,16 +862,27 @@ export class Game {
       left: x > near.x,
       wet: false,
       lastHit: null,
+      pose: 0,
+      z: 0,
+      sx: x,
+      sy: y,
+      ax: x,
+      ay: y,
+      atk: 0,
+      step: 0,
+      trail: [],
     })
   }
 
-  private spawnJaguar() {
+  private spawnBoss(): BossDef {
+    const def = bossForRound(this.round)
     const living = this.living()
     const target = living.length ? this.rng.pick(living) : this.me
     const [x, y] = this.spawnPoint(target)
     const tier = this.round / 5
     const team = 1 + 0.6 * (this.players.length - 1)
-    this.addEnemy(JAGUAR, x, y, target, (1 + (tier - 1) * 0.9) * team)
+    this.addEnemy(def, x, y, target, (1 + (tier - 1) * 0.35) * team)
+    return def
   }
 
   private updateEnemies(dt: number) {
@@ -845,10 +938,12 @@ export class Game {
           }
           break
         }
-        case 'dash':
         case 'boss': {
-          const range = e.def.behavior === 'boss' ? 130 : 80
-          if (e.mode === 'move' && e.cd <= 0 && dist < range) {
+          ;[vx, vy] = this.updateBoss(e, target, dist, ux, uy)
+          break
+        }
+        case 'dash': {
+          if (e.mode === 'move' && e.cd <= 0 && dist < 80) {
             e.mode = 'windup'
             e.t = 0
             e.dx = ux
@@ -863,31 +958,30 @@ export class Game {
               e.t = 0
             }
           } else if (e.mode === 'dash') {
-            const k = e.def.behavior === 'boss' ? 3.4 : 4.5
-            vx = e.dx * e.speed * k
-            vy = e.dy * e.speed * k
+            vx = e.dx * e.speed * 4.5
+            vy = e.dy * e.speed * 4.5
             if (e.t > 0.35) {
               e.mode = 'move'
-              e.cd = e.def.behavior === 'boss' ? 2.2 : 2.8
+              e.cd = 2.8
             }
           }
           break
         }
       }
 
-      const flies = e.def.behavior === 'fly' || e.def.behavior === 'swarm'
-      e.wet = !flies && this.world.isWater(e.x, e.y)
-      const water = e.wet ? (e.def.id === 'cocodrilo' ? 1.8 : 0.6) : 1
+      const flies = e.def.behavior === 'fly' || e.def.behavior === 'swarm' || isFlying(e.def)
+      e.wet = !flies && e.z <= 0 && this.world.isWater(e.x, e.y)
+      const water = e.wet ? (e.def.id === 'cocodrilo' || e.def.id === 'cocorey' ? 1.8 : 0.6) : 1
       e.x += vx * dt * water
       e.y += vy * dt * water
-      if (dist > FAR_AWAY) {
+      if (dist > FAR_AWAY && e.mode !== 'leap') {
         const [nx, ny] = this.spawnPoint(target)
         e.x = nx
         e.y = ny
       }
       if (Math.abs(vx) > 1) e.left = vx < 0
 
-      if (dist < e.def.radius + 6 && e.touchCd <= 0) {
+      if (dist < e.def.radius + 6 && e.touchCd <= 0 && e.z <= 4) {
         e.touchCd = 0.8
         this.damagePlayer(target, e.damage)
       }
@@ -895,10 +989,10 @@ export class Game {
 
     for (let i = 0; i < list.length; i++) {
       const a = list[i]
-      if (a.def.behavior === 'fly') continue
+      if (a.def.behavior === 'fly' || isFlying(a.def) || a.z > 0) continue
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j]
-        if (b.def.behavior === 'fly') continue
+        if (b.def.behavior === 'fly' || isFlying(b.def) || b.z > 0) continue
         const dx = b.x - a.x
         const dy = b.y - a.y
         const min = a.def.radius + b.def.radius
@@ -917,13 +1011,356 @@ export class Game {
     }
   }
 
-  private damagePlayer(p: Player, amount: number) {
-    if (p.invuln > 0 || !this.alive(p)) return
+  private damagePlayer(p: Player, amount: number): boolean {
+    if (p.invuln > 0 || !this.alive(p)) return false
     const dmg = amount * (1 - 0.1 * p.levels.sombrero)
     p.hp -= dmg
     p.invuln = 0.35
     p.hurt = 0.25
     this.say(p.x, p.y - 14, `-${Math.round(dmg)}`, '#ff6b5b')
+    return true
+  }
+
+  // ------------------------------------------------------------------ jefes
+
+  private hazard(
+    kind: HazardKind,
+    x: number,
+    y: number,
+    o: { a?: number; r: number; w?: number; warn: number; act: number; dmg: number; style?: number },
+  ) {
+    this.hazards.push({ kind, style: o.style ?? 0, x, y, a: o.a ?? 0, r: o.r, w: o.w ?? 0, t: 0, warn: o.warn, act: o.act, dmg: o.dmg, hit: new Set() })
+  }
+
+  private phase(e: Enemy, mode: Enemy['mode'], pose: number) {
+    e.mode = mode
+    e.pose = pose
+    e.t = 0
+  }
+
+  /** Máquina de estados de los jefes: caminar → preparar (aviso en el suelo) → golpe → recuperarse. */
+  private updateBoss(e: Enemy, target: Player, dist: number, ux: number, uy: number): [number, number] {
+    const aim = Math.atan2(uy, ux)
+    switch (e.mode) {
+      case 'windup':
+        if (e.t >= MOVES[e.atk][0]) this.releaseAttack(e, target)
+        return [0, 0]
+      case 'act':
+        if (e.t >= MOVES[e.atk][2]) this.phase(e, 'recover', 0)
+        return [0, 0]
+      case 'recover':
+        if (e.t >= 0.35) this.phase(e, 'move', 0)
+        return [0, 0]
+      case 'leap': {
+        const k = Math.min(1, e.t / 0.85)
+        e.x = e.sx + (e.ax - e.sx) * k
+        e.y = e.sy + (e.ay - e.sy) * k
+        e.z = Math.sin(Math.PI * k) * 28
+        if (k >= 1) {
+          e.z = 0
+          this.burst(e.x, e.y + 6, 3, 18, 70)
+          this.phase(e, 'recover', 0)
+        }
+        return [0, 0]
+      }
+      case 'dash': {
+        const bat = e.def.id === 'vampiro'
+        if (e.t >= (bat ? 0.7 : 0.55)) {
+          e.step -= 1
+          if (e.step > 0) this.startAttack(e, ATK.charge, target, aim)
+          else this.phase(e, 'recover', 0)
+          return [0, 0]
+        }
+        const fast = bat ? 260 : e.speed * 4.2
+        return [e.dx * fast, e.dy * fast]
+      }
+    }
+
+    let vx = ux * e.speed
+    let vy = uy * e.speed
+    if (e.def.id === 'boa') {
+      const w = Math.sin(e.t * 4 + e.phase) * 0.8
+      vx += -uy * e.speed * w
+      vy += ux * e.speed * w
+    } else if (e.def.id === 'vampiro') {
+      const want = dist > 110 ? 1 : dist < 80 ? -1 : 0
+      vx = (ux * want - uy * 0.9) * e.speed
+      vy = (uy * want + ux * 0.9) * e.speed
+    }
+    if (e.cd <= 0) {
+      const atk = this.chooseAttack(e, dist)
+      if (atk >= 0) {
+        this.startAttack(e, atk, target, aim)
+        return [0, 0]
+      }
+    }
+    return [vx, vy]
+  }
+
+  private chooseAttack(e: Enemy, dist: number): number {
+    const r = this.rng.next()
+    switch (e.def.id) {
+      case 'jaguar':
+        return dist < 55 ? ATK.claw : dist < 200 ? ATK.leap : -1
+      case 'oso':
+        return dist < 120 && r < 0.65 ? ATK.tongue : dist < 260 ? ATK.dig : -1
+      case 'boa':
+        return dist < 60 ? ATK.whip : dist < 220 ? ATK.coil : -1
+      case 'vampiro':
+        return dist > 240 ? -1 : r < 0.4 ? ATK.screech : ATK.dive
+      case 'saino':
+        return dist > 260 ? -1 : r < 0.45 || dist > 150 ? ATK.stampede : ATK.charge
+      case 'cocorey':
+        return dist < 55 && r < 0.6 ? ATK.bite : dist < 70 ? ATK.spin : dist < 260 ? ATK.waves : -1
+    }
+    return -1
+  }
+
+  private startAttack(e: Enemy, atk: number, target: Player, aim: number) {
+    e.atk = atk
+    this.phase(e, 'windup', MOVES[atk][1])
+    e.dx = Math.cos(aim)
+    e.dy = Math.sin(aim)
+    e.ax = target.x
+    e.ay = target.y
+    if (Math.abs(e.dx) > 0.05) e.left = e.dx < 0
+    if (this.rng.next() < 0.3) this.say(e.x, e.y - 20, e.def.shout, '#f4c83a')
+    const dmg = e.damage
+    switch (atk) {
+      case ATK.claw:
+        this.hazard('cone', e.x, e.y, { a: aim, r: 46, w: 0.95, warn: 0.5, act: 0.25, dmg })
+        break
+      case ATK.leap:
+        this.hazard('circle', target.x, target.y, { r: 26, warn: 1.25, act: 0.35, dmg: dmg * 1.3 })
+        break
+      case ATK.tongue:
+        this.hazard('line', e.x + e.dx * 14, e.y + e.dy * 10 + 2, { a: aim, r: 110, w: 10, warn: 0.45, act: 0.45, dmg })
+        break
+      case ATK.dig:
+        for (let i = 0; i < 5; i++) {
+          const x = target.x + (i ? this.rng.range(-55, 55) : 0)
+          const y = target.y + (i ? this.rng.range(-40, 40) : 0)
+          this.hazard('circle', x, y, { r: 16, warn: 1, act: 0.4, dmg: dmg * 0.9, style: 1 })
+        }
+        break
+      case ATK.whip:
+        this.hazard('circle', e.x, e.y, { r: 50, warn: 0.55, act: 0.3, dmg, style: 2 })
+        break
+      case ATK.coil:
+        this.hazard('coil', target.x, target.y, { r: 34, warn: 1.4, act: 0.35, dmg: dmg * 1.25 })
+        break
+      case ATK.screech:
+        this.hazard('ring', e.x, e.y, { r: 170, warn: 0.5, act: 1.4, dmg })
+        break
+      case ATK.dive:
+        e.step = 1
+        this.hazard('line', e.x, e.y, { a: aim, r: 190, w: 18, warn: 0.45, act: 0.6, dmg: 0, style: 2 })
+        break
+      case ATK.stampede: {
+        const a = this.rng.range(0, Math.PI * 2)
+        const ca = Math.cos(a)
+        const sa = Math.sin(a)
+        for (const off of [-36, 0, 36]) {
+          const x = target.x - sa * off - ca * 210
+          const y = target.y + ca * off - sa * 210
+          this.hazard('lane', x, y, { a, r: 420, w: 22, warn: 1.1, act: 0.9, dmg: dmg * 0.9 })
+        }
+        break
+      }
+      case ATK.charge:
+        if (e.step <= 0) e.step = 2
+        this.hazard('line', e.x, e.y, { a: aim, r: Math.round(e.speed * 4.2 * 0.55) + 10, w: 22, warn: 0.45, act: 0.55, dmg: 0, style: 2 })
+        break
+      case ATK.bite:
+        this.hazard('cone', e.x, e.y, { a: aim, r: 44, w: 0.55, warn: 0.5, act: 0.2, dmg: dmg * 1.6, style: 1 })
+        break
+      case ATK.spin:
+        this.hazard('circle', e.x, e.y, { r: 58, warn: 0.5, act: 0.45, dmg, style: 2 })
+        break
+      case ATK.waves:
+        for (const warn of [0.3, 0.9, 1.5]) this.hazard('ring', e.x, e.y, { r: 160, warn, act: 1.6, dmg: dmg * 0.8, style: 1 })
+        break
+    }
+  }
+
+  private releaseAttack(e: Enemy, target: Player) {
+    const [, , act, actPose, cd] = MOVES[e.atk]
+    e.cd = cd
+    switch (e.atk) {
+      case ATK.leap:
+        e.sx = e.x
+        e.sy = e.y
+        e.left = e.ax < e.x
+        this.phase(e, 'leap', 3)
+        return
+      case ATK.dive:
+      case ATK.charge:
+        this.phase(e, 'dash', 2)
+        return
+      case ATK.screech:
+        for (const side of [-1, 1]) {
+          if (this.enemies.length < this.enemyCap) this.addEnemy(MURCIELAGO, e.x + side * 16, e.y - 6, target)
+        }
+        break
+    }
+    if (act > 0) this.phase(e, 'act', actPose)
+    else this.phase(e, 'recover', 0)
+  }
+
+  private updateHazards(dt: number) {
+    for (const h of this.hazards) {
+      h.t += dt
+      if (h.dmg <= 0 || h.t < h.warn) continue
+      const strike = h.kind === 'cone' || h.kind === 'circle' || h.kind === 'coil'
+      if (strike && h.t - h.warn > 0.15) continue
+      const k = (h.t - h.warn) / h.act
+      for (const p of this.players) {
+        if (h.hit.has(p) || !this.alive(p)) continue
+        if (inHazard(h, p.x, p.y, k) && this.damagePlayer(p, h.dmg)) {
+          h.hit.add(p)
+          this.burst(p.x, p.y, 1, 6, 40)
+        }
+      }
+    }
+    this.hazards = this.hazards.filter((h) => h.t <= h.warn + h.act)
+  }
+
+  private drawHazards(sx: (x: number) => number, sy: (y: number) => number, now: number, top: boolean) {
+    const ctx = this.ctx
+    for (const h of this.hazards) {
+      const x = Math.round(sx(h.x))
+      const y = Math.round(sy(h.y))
+      const warning = h.t < h.warn
+      const p = Math.min(1, h.t / Math.max(0.01, h.warn))
+      const k = Math.min(1, Math.max(0, (h.t - h.warn) / h.act))
+
+      if (!top) {
+        if (warning) drawTelegraph(ctx, h, x, y, p, now)
+        else if (h.kind === 'circle') drawImpact(ctx, h, x, y, k)
+        continue
+      }
+
+      if (h.kind === 'coil') {
+        const rr = warning ? h.r * (1.35 - 0.35 * p) : h.r * (1 - 0.55 * Math.min(1, k * 2))
+        ctx.globalAlpha = warning ? 0.55 + 0.45 * p : 1 - k * 0.8
+        drawCoil(ctx, x, y, rr, now)
+        ctx.globalAlpha = 1
+        continue
+      }
+      if (warning) continue
+      switch (h.kind) {
+        case 'cone':
+          drawClaws(ctx, h, x, y, k)
+          break
+        case 'line':
+          if (h.style === 0) drawTongue(ctx, h, x, y, k)
+          break
+        case 'lane': {
+          const along = h.r * k
+          const ca = Math.cos(h.a)
+          const sa = Math.sin(h.a)
+          for (let i = 0; i < 3; i++) {
+            const d = along - i * 15
+            const side = Math.sin(i * 2.1 + h.x) * h.w * 0.25
+            const px = x + ca * d - sa * side
+            const py = y + sa * d + ca * side
+            ctx.fillStyle = 'rgba(184, 150, 78, 0.7)'
+            for (let j = 1; j <= 3; j++) ctx.fillRect(Math.round(px - ca * j * 5), Math.round(py - sa * j * 5 + 3 + ((j + i) % 2)), 2, 2)
+            drawSprite(ctx, this.sp.sainito, px, py + (Math.floor(now * 14 + i) % 2), { flip: ca > 0 })
+          }
+          break
+        }
+        case 'ring':
+          drawRing(ctx, h, x, y, k)
+          break
+      }
+    }
+  }
+
+  private drawBoss(e: Enemy, sx: (x: number) => number, sy: (y: number) => number, now: number) {
+    const ctx = this.ctx
+    const def = e.def as BossDef
+    const sp = this.sp
+    const scale = def.scale ?? 1
+
+    const last = e.trail[e.trail.length - 1]
+    if (!last || Math.hypot(e.x - last.x, e.y - last.y) > 30) e.trail = [{ x: e.x, y: e.y }]
+    else if (Math.hypot(e.x - last.x, e.y - last.y) >= 2) {
+      e.trail.push({ x: e.x, y: e.y })
+      if (e.trail.length > 40) e.trail.shift()
+    }
+
+    const period = def.flying ? 0.11 : e.pose === 2 ? 0.07 : 0.18
+    const step = Math.floor((now + e.id * 0.37) / period) % 2 === 1
+    const alt = sp[`${def.id}B` as SpriteName] ?? e.sprite
+    const atk = def.id === 'jaguar' ? sp.jaguarAtk : def.id === 'cocorey' ? sp.cocoreyAtk : null
+    let s = e.sprite
+    if (def.id === 'vampiro') s = e.pose === 1 || !step ? e.sprite : alt
+    else if (atk && (e.pose === 2 || (e.pose === 3 && def.id === 'jaguar'))) s = atk
+    else if (def.id === 'boa' && e.pose === 1) s = alt
+    else if ((e.pose === 0 || e.pose === 2) && step) s = alt
+
+    const x = sx(e.x)
+    const y = sy(e.y)
+    const bodyW = e.sprite.w * scale
+    const bodyH = e.sprite.h * scale
+    const hover = def.flying ? -10 + Math.sin(now * 5 + e.id) * 2 : 0
+    const shake = e.pose === 1 ? (Math.floor(now * 30) % 2 ? 1 : -1) : 0
+    const drawY = y + hover - e.z
+
+    shadow(ctx, x, y + bodyH / 2 + (def.flying ? 6 : 0), Math.max(2, Math.ceil((bodyW / 3) * (1 - e.z / 70))))
+    if (def.id === 'boa') this.drawBoaBody(e, sx, sy, scale)
+
+    if (e.pose === 2 && (def.id === 'vampiro' || def.id === 'saino')) {
+      ;[12, 8, 4].forEach((back, i) => {
+        const pt = e.trail[e.trail.length - 1 - back]
+        if (pt) drawSprite(ctx, s, sx(pt.x), sy(pt.y) + hover, { flip: !e.left, scale, alpha: 0.15 + i * 0.1 })
+      })
+      if (def.id === 'saino') {
+        ctx.fillStyle = '#b8964e'
+        for (let i = 1; i < 12; i += 2) {
+          const pt = e.trail[e.trail.length - 1 - i]
+          if (pt) ctx.fillRect(Math.round(sx(pt.x) + Math.sin(i * 7 + now * 20) * 6), Math.round(sy(pt.y) + bodyH / 2 - 2 - (i % 3)), 2, 2)
+        }
+      }
+    }
+
+    const opts = { flip: !e.left, flash: e.flash > 0, scale }
+    if (e.pose === 3 && def.id === 'cocorey') {
+      ctx.save()
+      ctx.translate(Math.round(x), Math.round(drawY))
+      ctx.rotate(now * 14 * (e.left ? -1 : 1))
+      drawSprite(ctx, s, 0, 0, opts)
+      ctx.restore()
+    } else drawSprite(ctx, s, x + shake, drawY, opts)
+
+    if (e.wet && !def.flying) wade(ctx, x, y + bodyH / 2, Math.round(bodyW), now)
+
+    const bw = Math.round(Math.min(44, Math.max(24, bodyW)))
+    const by = Math.round(drawY - bodyH / 2 - 6)
+    ctx.fillStyle = '#14110f'
+    ctx.fillRect(Math.round(x - bw / 2) - 1, by - 1, bw + 2, 4)
+    ctx.fillStyle = '#f4c83a'
+    ctx.fillRect(Math.round(x - bw / 2), by, Math.max(0, Math.round((bw * e.hp) / e.maxHp)), 2)
+  }
+
+  private drawBoaBody(e: Enemy, sx: (x: number) => number, sy: (y: number) => number, scale: number) {
+    const ctx = this.ctx
+    for (let i = 9; i >= 1; i--) {
+      const pt = e.trail[e.trail.length - 1 - i * 3]
+      if (!pt) continue
+      const r = Math.max(2, Math.round(((5.5 - i * 0.35) * scale) / 1.5))
+      const px = Math.round(sx(pt.x))
+      const py = Math.round(sy(pt.y)) + 2
+      ctx.fillStyle = '#14110f'
+      pixelCircle(ctx, px, py, r + 2)
+      ctx.fillStyle = '#1f6b2a'
+      pixelCircle(ctx, px, py, r + 1)
+      ctx.fillStyle = '#4fbf4a'
+      pixelCircle(ctx, px, py - 1, r)
+      ctx.fillStyle = i % 2 ? '#f4c83a' : '#1f6b2a'
+      ctx.fillRect(px - 1, py - 1, 2, 2)
+    }
   }
 
   private updateWeapons(p: Player, dt: number) {
@@ -1054,7 +1491,8 @@ export class Game {
       ;(e.lastHit ?? this.me).scared += 1
       this.burst(e.x, e.y, 0, e.def.behavior === 'boss' ? 40 : 8, 40)
       if (e.def.behavior === 'boss') {
-        this.say(e.x, e.y - 16, '¡El jaguar se fue!', '#f4c83a')
+        this.say(e.x, e.y - 16, `¡${e.def.name} se fue!`, '#f4c83a')
+        this.hazards = []
         this.dropFood(FOODS.find((f) => f.id === 'tamal')!, e.x - 8, e.y)
         this.dropFood(FOODS.find((f) => f.id === 'gallopinto')!, e.x + 8, e.y)
         if (this.coop) this.dropFood(FOODS.find((f) => f.id === 'gallopinto')!, e.x, e.y + 10)
@@ -1162,6 +1600,7 @@ export class Game {
     this.enemies = []
     this.enemyShots = []
     this.bombs = []
+    this.hazards = []
     for (const p of this.players) {
       if (this.alive(p)) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.1)
       else {
@@ -1241,9 +1680,13 @@ export class Game {
     this.timeLeft = ROUND_SECONDS
     this.spawnTimer = 1.2
     const boss = this.round % 5 === 0
-    if (boss) this.spawnJaguar()
-    else if (this.round >= 2) for (const p of this.living()) this.spawnHorde(p)
-    this.showBanner(boss ? `RONDA ${this.round} · ¡JAGUAR!` : `RONDA ${this.round}`)
+    if (boss) {
+      const def = this.spawnBoss()
+      this.showBanner(`RONDA ${this.round} · ¡${bannerName(def.name)}!`)
+    } else {
+      if (this.round >= 2) for (const p of this.living()) this.spawnHorde(p)
+      this.showBanner(`RONDA ${this.round}`)
+    }
     this.state = 'playing'
     this.last = performance.now()
     this.emitHud()
@@ -1298,7 +1741,7 @@ export class Game {
       scared: this.coop ? this.scared : me.scared,
       buffs: { ...me.buffs },
       levels: { ...me.levels },
-      boss: boss ? { hp: boss.hp, max: boss.maxHp } : null,
+      boss: boss ? { hp: boss.hp, max: boss.maxHp, name: boss.def.name, id: boss.def.id } : null,
       paused: this.state === 'paused',
       team: this.coop
         ? this.players.map((p) => ({
@@ -1381,7 +1824,11 @@ export class Game {
       const flags =
         (en.flash > 0 ? 1 : 0) | (en.left ? 2 : 0) | (en.wet ? 4 : 0) | (en.def.behavior === 'hop' && en.t % 0.9 >= 0.5 ? 8 : 0)
       const pct = en.def.behavior === 'boss' || en.def.behavior === 'tank' ? r((en.hp / en.maxHp) * 100) : 100
-      e.push(en.id, CAST.indexOf(en.def), r(en.x), r(en.y), flags, pct)
+      e.push(en.id, CAST.indexOf(en.def), r(en.x), r(en.y), flags, pct, en.pose, r(en.z))
+    }
+    const hz: number[] = []
+    for (const h of this.hazards) {
+      hz.push(HAZARD_KINDS.indexOf(h.kind), h.style, r(h.x), r(h.y), r(h.a * 100), r(h.r), r(h.w * 100), r(h.t * 100), r(h.warn * 100), r(h.act * 100))
     }
     const s: number[] = []
     for (const sh of this.shots) s.push(r(sh.x), r(sh.y), r(sh.vx), r(sh.vy))
@@ -1423,6 +1870,7 @@ export class Game {
       es,
       b,
       f,
+      hz,
       fx,
     }
   }
@@ -1472,8 +1920,8 @@ export class Game {
 
     const prev = new Map(this.enemies.map((en) => [en.id, en]))
     const next: Enemy[] = []
-    for (let i = 0; i < d.e.length; i += 6) {
-      const [id, defIdx, x, y, flags, pct] = d.e.slice(i, i + 6)
+    for (let i = 0; i < d.e.length; i += 8) {
+      const [id, defIdx, x, y, flags, pct, pose, z] = d.e.slice(i, i + 8)
       const def = CAST[defIdx]
       if (!def) continue
       let en = prev.get(id)
@@ -1508,6 +1956,15 @@ export class Game {
           left: false,
           wet: false,
           lastHit: null,
+          pose: 0,
+          z: 0,
+          sx: x,
+          sy: y,
+          ax: x,
+          ay: y,
+          atk: 0,
+          step: 0,
+          trail: [],
         }
       }
       en.tx = x
@@ -1517,6 +1974,8 @@ export class Game {
       en.left = (flags & 2) !== 0
       en.wet = (flags & 4) !== 0
       en.t = flags & 8 ? 0.6 : 0
+      en.pose = pose
+      en.z = z
       next.push(en)
     }
     this.enemies = next
@@ -1529,6 +1988,26 @@ export class Game {
     this.shots = shots(d.s).map((s) => ({ ...s, dmg: 0, pierce: 0, life: 1, hit: new Set(), owner: null }))
     this.enemyShots = shots(d.es).map((s) => ({ ...s, dmg: 0, life: 1 }))
     this.bombs = []
+    this.hazards = []
+    const hz = d.hz ?? []
+    for (let i = 0; i < hz.length; i += 10) {
+      const kind = HAZARD_KINDS[hz[i]]
+      if (!kind) continue
+      this.hazards.push({
+        kind,
+        style: hz[i + 1],
+        x: hz[i + 2],
+        y: hz[i + 3],
+        a: hz[i + 4] / 100,
+        r: hz[i + 5],
+        w: hz[i + 6] / 100,
+        t: hz[i + 7] / 100,
+        warn: hz[i + 8] / 100,
+        act: hz[i + 9] / 100,
+        dmg: 0,
+        hit: new Set(),
+      })
+    }
     for (let i = 0; i < d.b.length; i += 2) this.bombs.push({ x: d.b[i], y: d.b[i + 1], fuse: 1, radius: 0, dmg: 0, owner: null })
     this.foods = []
     for (let i = 0; i < d.f.length; i += 4) {
@@ -1584,6 +2063,8 @@ export class Game {
       s.x += s.vx * dt
       s.y += s.vy * dt
     }
+    for (const h of this.hazards) h.t += dt
+    this.hazards = this.hazards.filter((h) => h.t <= h.warn + h.act)
     this.updateFx(dt)
   }
 
@@ -1626,9 +2107,15 @@ export class Game {
       }
     }
 
+    this.drawHazards(sx, sy, now, false)
+
     const drawables: { y: number; fn: () => void }[] = this.enemies.map((e) => ({
       y: e.y,
       fn: () => {
+        if (e.def.behavior === 'boss') {
+          this.drawBoss(e, sx, sy, now)
+          return
+        }
         const flyOffset = e.def.behavior === 'fly' ? -6 : 0
         const hopOffset = e.def.behavior === 'hop' && e.t % 0.9 >= 0.5 ? -3 : 0
         shadow(ctx, sx(e.x), sy(e.y) + e.sprite.h / 2, Math.ceil(e.sprite.w / 3))
@@ -1637,11 +2124,11 @@ export class Game {
           flash: e.flash > 0,
         })
         if (e.wet) wade(ctx, sx(e.x), sy(e.y) + e.sprite.h / 2, e.sprite.w, now)
-        if (e.def.behavior === 'boss' || e.def.behavior === 'tank') {
+        if (e.def.behavior === 'tank') {
           const w = e.sprite.w
           ctx.fillStyle = '#14110f'
           ctx.fillRect(sx(e.x) - w / 2, sy(e.y) - e.sprite.h / 2 - 4, w, 2)
-          ctx.fillStyle = e.def.behavior === 'boss' ? '#f4c83a' : '#d8382c'
+          ctx.fillStyle = '#d8382c'
           ctx.fillRect(sx(e.x) - w / 2, sy(e.y) - e.sprite.h / 2 - 4, Math.max(0, (w * e.hp) / e.maxHp), 2)
         }
       },
@@ -1651,6 +2138,7 @@ export class Game {
       drawables.push({ y: p.y, fn: () => this.drawPlayer(p, sx(p.x), sy(p.y), now) })
     }
     drawables.sort((a, b) => a.y - b.y).forEach((d) => d.fn())
+    this.drawHazards(sx, sy, now, true)
 
     for (const p of this.players) {
       for (const s of p.slashes) {
@@ -1841,6 +2329,232 @@ function angleDiff(a: number, b: number) {
   while (d > Math.PI) d -= Math.PI * 2
   while (d < -Math.PI) d += Math.PI * 2
   return d
+}
+
+function isFlying(def: AnimalDef) {
+  return (def as BossDef).flying === true
+}
+
+function bannerName(name: string) {
+  return name
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+/** Cuánto de la lengua del oso está afuera (sale rápido y vuelve). */
+function tongueReach(k: number) {
+  return k < 0.4 ? k / 0.4 : Math.max(0, 1 - (k - 0.4) / 0.6)
+}
+
+function inHazard(h: Hazard, x: number, y: number, k: number) {
+  const dx = x - h.x
+  const dy = y - h.y
+  const d = Math.hypot(dx, dy)
+  switch (h.kind) {
+    case 'circle':
+    case 'coil':
+      return d < h.r + 4
+    case 'cone':
+      return d < h.r + 4 && Math.abs(angleDiff(Math.atan2(dy, dx), h.a)) < h.w
+    case 'ring':
+      return Math.abs(d - h.r * Math.min(1, k)) < 7
+    case 'line':
+    case 'lane': {
+      const ca = Math.cos(h.a)
+      const sa = Math.sin(h.a)
+      const along = dx * ca + dy * sa
+      if (Math.abs(-dx * sa + dy * ca) > h.w / 2 + 5) return false
+      if (h.kind === 'line') return along >= -4 && along <= h.r * tongueReach(k)
+      return Math.abs(along - h.r * k) < 18
+    }
+  }
+}
+
+/** Aviso rojo en el suelo que se va llenando hasta el golpe. */
+function drawTelegraph(ctx: CanvasRenderingContext2D, h: Hazard, x: number, y: number, p: number, now: number) {
+  const blink = p > 0.7 && Math.floor(now * 16) % 2 === 0 ? 0.12 : 0
+  const base = h.style === 2 && h.kind === 'line' ? 0.1 : 0.12
+  ctx.fillStyle = `rgba(216, 56, 44, ${base + 0.08 * p + blink})`
+  switch (h.kind) {
+    case 'circle':
+    case 'coil':
+      pixelCircle(ctx, x, y, h.r)
+      ctx.fillStyle = `rgba(216, 56, 44, ${0.18 + blink})`
+      pixelCircle(ctx, x, y, Math.max(1, Math.round(h.r * p)))
+      ctx.fillStyle = 'rgba(255, 107, 91, 0.8)'
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 + now * 0.8
+        ctx.fillRect(Math.round(x + Math.cos(a) * h.r), Math.round(y + Math.sin(a) * h.r), 1, 1)
+      }
+      break
+    case 'cone':
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.arc(x, y, h.r, h.a - h.w, h.a + h.w)
+      ctx.closePath()
+      ctx.fill()
+      ctx.fillStyle = `rgba(216, 56, 44, ${0.2 + blink})`
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.arc(x, y, h.r * p, h.a - h.w, h.a + h.w)
+      ctx.closePath()
+      ctx.fill()
+      break
+    case 'line':
+    case 'lane':
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(h.a)
+      ctx.fillRect(0, -h.w / 2, h.r, h.w)
+      ctx.fillStyle = `rgba(216, 56, 44, ${0.16 + blink})`
+      ctx.fillRect(0, -h.w / 2, h.r * p, h.w)
+      ctx.fillStyle = 'rgba(255, 107, 91, 0.85)'
+      if (h.kind === 'lane') {
+        const shift = (now * 40) % 24
+        for (let d = shift; d < h.r; d += 24) {
+          for (let j = 0; j < 4; j++) {
+            ctx.fillRect(d - j, -j - 1, 1, 1)
+            ctx.fillRect(d - j, j, 1, 1)
+          }
+        }
+      } else {
+        for (let d = 0; d < h.r; d += 6) ctx.fillRect(d, 0, 3, 1)
+      }
+      ctx.restore()
+      break
+    case 'ring':
+      ctx.fillStyle = h.style === 1 ? 'rgba(47, 181, 216, 0.6)' : 'rgba(161, 90, 214, 0.6)'
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2
+        ctx.fillRect(Math.round(x + Math.cos(a) * h.r), Math.round(y + Math.sin(a) * h.r), 1, 1)
+      }
+      pixelCircle(ctx, x, y, Math.round(4 + 6 * p))
+      break
+  }
+}
+
+/** Lo que queda en el suelo cuando cae un golpe redondo. */
+function drawImpact(ctx: CanvasRenderingContext2D, h: Hazard, x: number, y: number, k: number) {
+  ctx.globalAlpha = Math.max(0, 1 - k)
+  if (h.style === 1) {
+    ctx.fillStyle = '#4d2d14'
+    pixelCircle(ctx, x, y, Math.round(h.r * 0.6) + 1)
+    ctx.fillStyle = '#8a5428'
+    pixelCircle(ctx, x, y - 1, Math.round(h.r * 0.6))
+    ctx.fillStyle = '#14110f'
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.4 + h.x
+      const d = h.r * (0.25 + k * 1.1) * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.7)))
+      ctx.fillRect(Math.round(x + Math.cos(a) * d), Math.round(y + Math.sin(a) * d * 0.8), 2, 1)
+    }
+  } else if (h.style === 2) {
+    const s0 = k * Math.PI * 3
+    for (let i = 0; i < 26; i++) {
+      const a = s0 - i * 0.07
+      ctx.fillStyle = i < 8 ? '#ffffff' : '#7ad957'
+      ctx.fillRect(Math.round(x + Math.cos(a) * h.r * 0.85), Math.round(y + Math.sin(a) * h.r * 0.85), 2, 2)
+      ctx.fillRect(Math.round(x + Math.cos(a + Math.PI) * h.r * 0.55), Math.round(y + Math.sin(a + Math.PI) * h.r * 0.55), 2, 2)
+    }
+  } else {
+    const rr = h.r * (0.5 + 0.8 * k)
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2
+      ctx.fillStyle = i % 3 ? '#d9b38c' : '#ffffff'
+      ctx.fillRect(Math.round(x + Math.cos(a) * rr), Math.round(y + Math.sin(a) * rr * 0.7), 2, 2)
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
+/** Zarpazo (tres rayas) o mordida (dos filas de dientes que se cierran). */
+function drawClaws(ctx: CanvasRenderingContext2D, h: Hazard, x: number, y: number, k: number) {
+  ctx.globalAlpha = Math.max(0, 1 - k)
+  if (h.style === 1) {
+    const gap = Math.round((1 - Math.min(1, k * 3)) * 9)
+    ctx.save()
+    ctx.translate(x + Math.cos(h.a) * h.r * 0.6, y + Math.sin(h.a) * h.r * 0.6)
+    ctx.rotate(h.a)
+    for (let i = -3; i <= 3; i++) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(i * 4 - 1, -gap - 4, 3, 4)
+      ctx.fillRect(i * 4 + 1, gap, 3, 4)
+      ctx.fillStyle = '#d8382c'
+      ctx.fillRect(i * 4, -gap - 1, 1, 1)
+    }
+    ctx.restore()
+  } else {
+    for (const j of [-1, 0, 1]) {
+      for (let d = h.r * 0.3; d < h.r * Math.min(1, 0.3 + k * 2.5); d += 1.5) {
+        const a = h.a + j * h.w * 0.45 + (d / h.r - 0.6) * 0.35
+        const px = Math.round(x + Math.cos(a) * d)
+        const py = Math.round(y + Math.sin(a) * d)
+        ctx.fillStyle = '#d8382c'
+        ctx.fillRect(px, py + 1, 2, 1)
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(px, py, 2, 1)
+      }
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
+function drawTongue(ctx: CanvasRenderingContext2D, h: Hazard, x: number, y: number, k: number) {
+  const reach = Math.round(h.r * tongueReach(k))
+  if (reach <= 0) return
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(h.a)
+  ctx.fillStyle = '#c45a78'
+  ctx.fillRect(0, -2, reach, 4)
+  ctx.fillStyle = '#f29bb0'
+  ctx.fillRect(0, -1, reach, 2)
+  ctx.fillStyle = '#c45a78'
+  pixelCircle(ctx, reach, 0, 3)
+  ctx.fillStyle = '#f29bb0'
+  pixelCircle(ctx, reach, 0, 2)
+  ctx.restore()
+}
+
+/** Anillo de la boa: escamas que giran y se van cerrando. */
+function drawCoil(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, now: number) {
+  const n = 14
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + now * 2
+    const px = Math.round(x + Math.cos(a) * r)
+    const py = Math.round(y + Math.sin(a) * r * 0.8)
+    const big = i === 0 ? 5 : 4
+    ctx.fillStyle = '#14110f'
+    pixelCircle(ctx, px, py, big)
+    ctx.fillStyle = '#1f6b2a'
+    pixelCircle(ctx, px, py, big - 1)
+    ctx.fillStyle = '#4fbf4a'
+    pixelCircle(ctx, px, py - 1, big - 2)
+    ctx.fillStyle = i === 0 ? '#d8382c' : i % 2 ? '#f4c83a' : '#7ad957'
+    ctx.fillRect(px - 1, py - 1, 2, 2)
+  }
+}
+
+/** Onda que se abre: chillido (morado) u ola (azul con espuma). */
+function drawRing(ctx: CanvasRenderingContext2D, h: Hazard, x: number, y: number, k: number) {
+  const rr = h.r * k
+  const n = Math.max(20, Math.round(rr * 1.3))
+  const water = h.style === 1
+  const bands: [number, string][] = water
+    ? [[0, '#2fb5d8'], [-3, '#d4ecf2'], [-6, '#3f8fd0']]
+    : [[0, '#e2c6ff'], [-3, '#a15ad6'], [-9, '#a15ad6']]
+  ctx.globalAlpha = Math.max(0.25, 1 - k * 0.6)
+  for (const [off, color] of bands) {
+    const r = rr + off
+    if (r <= 0) continue
+    ctx.fillStyle = color
+    for (let i = 0; i < n; i++) {
+      if (off === -9 && i % 3) continue
+      const a = (i / n) * Math.PI * 2 + (water ? Math.sin(i * 0.9 + k * 12) * 0.02 : 0)
+      ctx.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 2, 2)
+    }
+  }
+  ctx.globalAlpha = 1
 }
 
 function pixelCircle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {

@@ -28,17 +28,56 @@ export const ANIMALS: AnimalDef[] = [
   { id: 'cocodrilo', name: 'Cocodrilo del Tárcoles', hp: 75, speed: 17, damage: 22, radius: 9, from: 12, weight: 1, behavior: 'tank', shout: '¡clac!' },
 ]
 
-export const JAGUAR: AnimalDef = {
-  id: 'jaguar',
-  name: 'Jaguar',
-  hp: 260,
-  speed: 50,
-  damage: 24,
-  radius: 9,
-  from: 5,
-  weight: 0,
-  behavior: 'boss',
-  shout: '¡GRRR!',
+export type BossId = 'jaguar' | 'oso' | 'boa' | 'vampiro' | 'saino' | 'cocorey'
+
+/** Jefe: llega solo en las rondas múltiplo de 5, con sprite propio y ataques telegrafiados. */
+export interface BossDef extends AnimalDef {
+  id: BossId
+  /** Ronda en la que aparece por primera vez (después rotan). */
+  round: number
+  /** Escala con la que se dibuja (los jefes son grandes). */
+  scale: number
+  flying?: boolean
+  attacks: string[]
+}
+
+export const BOSSES: BossDef[] = [
+  {
+    id: 'jaguar', name: 'Jaguar', hp: 260, speed: 52, damage: 24, radius: 11, from: 5, weight: 0, behavior: 'boss', shout: '¡GRRR!',
+    round: 5, scale: 1.6, attacks: ['Zarpazo en abanico', 'Salto sobre tu posición'],
+  },
+  {
+    id: 'oso', name: 'Oso caballo', hp: 330, speed: 34, damage: 22, radius: 12, from: 10, weight: 0, behavior: 'boss', shout: '¡SNIFF!',
+    round: 10, scale: 1.4, attacks: ['Lengüetazo de 3 metros', 'Hormigueros que revientan'],
+  },
+  {
+    id: 'boa', name: 'Boa constrictora', hp: 380, speed: 40, damage: 24, radius: 10, from: 15, weight: 0, behavior: 'boss', shout: '¡SSSSS!',
+    round: 15, scale: 1.5, attacks: ['Anillo que te aprieta', 'Coletazo en círculo'],
+  },
+  {
+    id: 'vampiro', name: 'Murciélago vampiro', hp: 340, speed: 62, damage: 20, radius: 11, from: 20, weight: 0, behavior: 'boss', shout: '¡IIIIK!',
+    round: 20, scale: 1.4, flying: true, attacks: ['Chillido en ondas', 'Picada en línea', 'Llama a su colonia'],
+  },
+  {
+    id: 'saino', name: 'Saíno rey', hp: 430, speed: 46, damage: 24, radius: 11, from: 25, weight: 0, behavior: 'boss', shout: '¡JOINK!',
+    round: 25, scale: 1.5, attacks: ['Estampida de la manada', 'Doble embestida'],
+  },
+  {
+    id: 'cocorey', name: 'Cocodrilo rey', hp: 560, speed: 30, damage: 30, radius: 14, from: 30, weight: 0, behavior: 'boss', shout: '¡CLAAAC!',
+    round: 30, scale: 1.4, attacks: ['Mordida', 'Coletazo giratorio', 'Olas del Tárcoles'],
+  },
+]
+
+/** El jefe de cada ronda múltiplo de 5 (5 → jaguar, 10 → oso caballo, …). */
+export function bossForRound(round: number): BossDef {
+  return BOSSES[(Math.max(1, Math.floor(round / 5)) - 1) % BOSSES.length]
+}
+
+export const JAGUAR: BossDef = BOSSES[0]
+
+/** Murciélagos que llama el murciélago vampiro (no salen solos). */
+export const MURCIELAGO: AnimalDef = {
+  id: 'murcielago', name: 'Murciélago', hp: 6, speed: 74, damage: 5, radius: 4, from: 99, weight: 0, behavior: 'fly', shout: '¡iik!',
 }
 
 export type FoodId = 'gallopinto' | 'tamal' | 'chifrijo' | 'pipa' | 'cafe'

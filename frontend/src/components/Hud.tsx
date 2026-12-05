@@ -79,8 +79,9 @@ export function Hud({ hud, entryStroops, paid, ttlSeconds, onPause }: Props) {
         )}
         <span className="dim">🐾 {hud.scared} espantados</span>
         {hud.boss && (
-          <span className="boss">
-            <SpriteIcon name="jaguar" scale={2} />
+          <span className="boss" title={hud.boss.name}>
+            <SpriteIcon name={hud.boss.id} scale={2} fit={32} />
+            <span className="dim">{hud.boss.name}</span>
             <span className="bar bar--boss">
               <span className="bar__fill" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />
             </span>

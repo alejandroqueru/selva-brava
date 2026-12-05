@@ -10,6 +10,8 @@ import { SpriteIcon } from '../components/SpriteIcon'
 import { DIFFICULTY_NAMES, TEAM_NAMES, type Difficulty, type Member, type Payout, type RoomNet } from './net'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** La letra pixelada no tiene mayúsculas con tilde. */
+const plain = (s: string) => s.toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 interface Props {
   net: RoomNet
@@ -212,7 +214,7 @@ export function CoopGame(p: Props) {
             </div>
             {hud.boss && (
               <div className="hud__box">
-                <small>JAGUAR</small>
+                <small>{plain(hud.boss.name)}</small>
                 <span className="bar bar--boss">
                   <span className="bar__fill" style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} />
                 </span>

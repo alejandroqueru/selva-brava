@@ -23,7 +23,7 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
    - **Honda de jocotes**: dispara jocotes al más cercano.
    - 🧨 **Bombetas** y 🌶️ **aura de chile**: se desbloquean como mejoras.
 4. Cada ronda dura **30 s**. Al superarla elegís una mejora entre 3: armas, 🩴 **chancletas** (+12 % velocidad), ❤️ **cachique** (+20 vida máxima), 👒 **chonete** (−10 % daño) o 🤲 **agarrado** (agarrás comida de más lejos).
-5. **Cada 5 rondas llega el 🐆 jaguar**, el jefe. En las demás rondas, desde la 2, arrancás rodeado por una **manada** que entra desde todos lados. De noche (ronda 18 en adelante) salen las luciérnagas.
+5. **Cada 5 rondas llega un jefe distinto** (jaguar, oso caballo, boa, murciélago vampiro, saíno rey y cocodrilo rey), cada uno con su sprite y sus propios ataques animados. Antes de cada golpe el suelo se marca en **rojo**: si te salís a tiempo, no te pega. En las demás rondas, desde la 2, arrancás rodeado por una **manada** que entra desde todos lados. De noche (ronda 18 en adelante) salen las luciérnagas.
 6. **El mapa es infinito.** Se genera por pedazos a partir de la semilla de la expedición: potreros con cercas, vacas, casitas de adobe y bananos; campo abierto; selva espesa; caminos de lastre con **carretas típicas** pintadas y puentes de madera; y **lagos** con nenúfares. En el agua todo va más lento… menos el cocodrilo, que nada más rápido. Los animales que dejás muy atrás vuelven a aparecer cerca.
 7. **Cuando caés o te rendís, cobrás.** El contrato te paga según las rondas superadas.
 
@@ -56,9 +56,9 @@ El multiplicador es el de solitario (sin tamales), ajustado por dificultad y tam
 | Ronda 15, aporte de 1 XLM (dúo) | 1,93 XLM | 2,9 XLM | 3,86 XLM |
 | Ronda 30, aporte de 1 XLM (dúo) | 6,05 XLM | 9,07 XLM | 12,1 XLM |
 
-Entre más grande el equipo, más fácil: dúo x0.9, trío x0.85, escuadra x0.8. Con menos de 3 rondas nadie cobra y la plata queda en el pozo. Como en solitario, el total que se reparte nunca pasa de la mitad del pozo. Si nadie reparte en una hora, el fondo expira y también queda en el pozo.
+Entre más grande el equipo, más fácil: dúo x0.9, trío x0.85, escuadra x0.8. Con menos de 3 rondas nadie cobra y la plata queda en el pozo. Como en solitario, el total que se reparte nunca pasa de la mitad del pozo. Si nadie reparte en 30 minutos, el fondo expira y también queda en el pozo.
 
-**Reglas en equipo:** cada quien tiene su color y su manada. Si tu vida llega a 0 quedás **caído** 60 s; si un compañero se te queda al lado 3 s, te levanta con 40 % de vida. Si nadie llega, quedás fuera hasta la siguiente ronda. Al terminar cada ronda todos vuelven y cada uno elige su propia mejora. La partida termina cuando no queda nadie en pie. El jaguar tiene más vida entre más grande sea el equipo.
+**Reglas en equipo:** cada quien tiene su color y su manada. Si tu vida llega a 0 quedás **caído** 60 s; si un compañero se te queda al lado 3 s, te levanta con 40 % de vida. Si nadie llega, quedás fuera hasta la siguiente ronda. Al terminar cada ronda todos vuelven y cada uno elige su propia mejora. La partida termina cuando no queda nadie en pie. Los jefes tienen más vida entre más grande sea el equipo.
 
 **Cómo funciona por dentro:**
 
@@ -82,7 +82,19 @@ Entre más grande el equipo, más fácil: dúo x0.9, trío x0.85, escuadra x0.8.
 | Mono congo | Ronda 6 | Te tira frutas desde lejos (¡AUUU!) |
 | Danta | Ronda 8 | Tanque lento y resistente |
 | Cocodrilo del Tárcoles | Ronda 12 | Tanque que pega duro; en los lagos es más rápido |
-| 🐆 **Jaguar** | Cada 5 rondas | Jefe: acecha y se abalanza |
+
+### 👑 Jefes (uno distinto cada 5 rondas)
+
+Cada ataque se avisa con una marca roja en el suelo que se va llenando; el golpe cae cuando se llena.
+
+| Jefe | Ronda | Ataques |
+|---|---|---|
+| 🐆 **Jaguar** | 5 | Zarpazo en abanico · salta y cae sobre tu posición |
+| **Oso caballo** | 10 | Lengüetazo de 3 metros · hormigueros que revientan alrededor tuyo |
+| **Boa constrictora** | 15 | Anillo que se cierra sobre vos · coletazo en círculo |
+| **Murciélago vampiro** | 20 | Chillido en ondas · picada en línea recta · llama a su colonia |
+| **Saíno rey** | 25 | Estampida de la manada en tres carriles · doble embestida |
+| **Cocodrilo rey** | 30 | Mordida · coletazo giratorio · olas del Tárcoles |
 
 ### 🍽️ Comidas típicas (bonificadores)
 
@@ -94,7 +106,7 @@ Entre más grande el equipo, más fácil: dúo x0.9, trío x0.85, escuadra x0.8.
 | **Agua de pipa** | Velocidad +50 % por 10 s y +10 de vida |
 | **Café chorreado** | Ataques el doble de rápido por 10 s |
 
-El jaguar siempre suelta un tamal y un gallo pinto cuando se espanta.
+Los jefes siempre sueltan un tamal y un gallo pinto cuando se espantan.
 
 ### 💰 Recompensa (entre más rondas, más ganás)
 
@@ -133,17 +145,17 @@ El registro usa [`passkey-kit`](https://github.com/stellar/passkey-kit) para que
 | Dato | Storage | TTL | Cuándo se extiende | Por qué |
 |---|---|---|---|---|
 | `Config`, `Global`, `CoopStats` | **instance** | 30 días | En cada `enter`/`claim`/`fund`, solo si quedan < 29 días | Configuración y contadores: el contrato (y su WASM) debe vivir mientras alguien juegue. |
-| `Expedition(jugador)` | **temporary** | **720 ledgers ≈ 1 hora, fijo** | **Nunca** se extiende | Es el **plazo de la partida**: tenés una hora desde que pagás para jugar y cobrar. Si no cobrás, la entrada expira sola y **queda en el pozo** para los demás. Es efímera, así que no tiene sentido pagar renta persistente; y nadie tiene que limpiarla. |
+| `Expedition(jugador)` | **temporary** | **360 ledgers ≈ 30 minutos, fijo** | **Nunca** se extiende | Es el **plazo de la partida**: tenés 30 minutos desde que pagás para jugar y cobrar (una partida completa de 30 rondas dura ~15). Si no cobrás, la entrada expira sola y **queda en el pozo** para los demás. Es efímera, así que no tiene sentido pagar renta persistente; y nadie tiene que limpiarla. |
 | `Player(jugador)` | **persistent** | 60 días | Al jugar, solo si quedan < 30 días | Tu historial (mejor ronda, ganado, pagado, tamales) no debe perderse, pero tampoco se paga renta eterna por cuentas inactivas. |
 | `Leaderboard` | **persistent** | 90 días | Al mejorarla **y en cada entrada** si quedan < 60 días | El dato compartido más valioso: se mantiene vivo mientras haya actividad, aunque nadie lo supere. |
-| `CoopRun(anfitrión)` | **temporary** | 720 ledgers ≈ 1 hora, fijo | Nunca | La partida cooperativa abierta: mismo reloj que la expedición, sin plata de por medio. |
-| `CoopPot(anfitrión)` | **temporary** | 720 ledgers ≈ 1 hora, fijo | Nunca (unirse no lo renueva) | El fondo compartido: si nadie lo reparte a tiempo, la plata queda en el pozo. |
+| `CoopRun(anfitrión)` | **temporary** | 360 ledgers ≈ 30 minutos, fijo | Nunca | La partida cooperativa abierta: mismo reloj que la expedición, sin plata de por medio. |
+| `CoopPot(anfitrión)` | **temporary** | 360 ledgers ≈ 30 minutos, fijo | Nunca (unirse no lo renueva) | El fondo compartido: si nadie lo reparte a tiempo, la plata queda en el pozo. |
 | `CoopBoard(tamaño, dificultad)` | **persistent** | 90 días | Al registrar una partida | Una tabla por combinación de equipo y dificultad. |
 
 ### Decisiones clave
 
 - **El TTL es parte de las reglas:** la expedición temporal es el reloj de la partida. El frontend muestra el **"PLAZO ON-CHAIN"** en el HUD con la cuenta regresiva real (`expires_at` contra el último ledger).
-- **El TTL de la expedición no se renueva a propósito.** Si cada acción lo extendiera, alguien podría dejar una expedición abierta para siempre. Con un plazo fijo, toda entrada se resuelve en una hora: cobrada o perdida.
+- **El TTL de la expedición no se renueva a propósito.** Si cada acción lo extendiera, alguien podría dejar una expedición abierta para siempre. Con un plazo fijo, toda entrada se resuelve en 30 minutos: cobrada o perdida.
 - **Antitrampa con ledgers:** como el juego corre en el navegador, el contrato no puede ver la partida. Sí puede exigir que el tiempo sea posible: `claim` rechaza (`TooFast`) si `rondas × 5 ledgers > ledgers transcurridos desde enter`, porque una ronda dura 30 s ≈ 6 ledgers. También limita los tamales a uno por ronda y a 10 en total, las rondas a 30, y el premio al 50 % del pozo.
 - **Umbral + extensión** (`extend_ttl(threshold, extend_to)`): las entradas largas solo se extienden cuando bajan del umbral, así no se paga una extensión en cada transacción. Hay tests que lo demuestran.
 - **Las vistas no extienden TTL** porque se usan por simulación.
