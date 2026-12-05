@@ -557,39 +557,110 @@
   margin-bottom: 1rem;
 }
 
-.pill {
+/* Barra de la wallet: avatar, cuenta y datos en columnas con etiqueta
+   pixel arriba y valor abajo, separadas por líneas, en un solo panel. */
+.wallet {
   display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
+  align-items: stretch;
+  min-height: 48px;
   background: #0b1a0ee6;
   border: 3px solid #14110f;
-  box-shadow: 3px 3px 0 #000000aa;
-  padding: 0.3rem 0.4rem 0.3rem 0.3rem;
+  box-shadow:
+    inset 0 2px 0 #ffffff14,
+    3px 3px 0 #000000aa;
 }
 
-.pill__avatar {
+.wallet__avatar {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  background: #2f5a36;
-  border: 2px solid #14110f;
+  width: 48px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #3d7a45, #24502b);
+  border-right: 3px solid #14110f;
 }
 
-.pill__name {
-  font-size: 1.15rem;
+.wallet__id,
+.wallet__stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.2rem 0.8rem;
+  border-right: 2px solid #ffffff14;
+  white-space: nowrap;
+  text-decoration: none;
   color: var(--text);
 }
 
-.pill__stat {
+.wallet__id small,
+.wallet__stat small {
+  font-family: var(--pixel);
+  font-size: 0.4rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.wallet__id b,
+.wallet__stat b {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  font-size: 1.2rem;
+  font-weight: 400;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.wallet__id:hover b {
   color: var(--gold);
-  background: #00000055;
-  padding: 0.1rem 0.5rem;
+}
+
+.wallet__stat b {
+  color: var(--gold);
+}
+
+.wallet__stat i {
+  font-style: normal;
+  font-size: 0.9rem;
+  color: var(--dim);
+}
+
+.wallet__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.4rem;
+}
+
+.wallet__btn {
+  font-family: var(--pixel);
+  font-size: 0.45rem;
+  color: var(--text);
+  background: #2a2a2a;
+  border: 2px solid #14110f;
+  box-shadow:
+    inset -2px -2px 0 #00000055,
+    inset 2px 2px 0 #ffffff22;
+  padding: 0.45rem 0.6rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wallet__btn:hover:not(:disabled) {
+  filter: brightness(1.25);
+}
+
+.wallet__btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+.wallet__btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.wallet__btn--green {
+  background: #2f8a36;
 }
 
 .app--home {
@@ -1423,7 +1494,24 @@
     gap: 0.8rem;
   }
 
-  .pill__name {
+  .wallet {
+    min-height: 40px;
+  }
+
+  .wallet__avatar {
+    width: 40px;
+  }
+
+  .wallet__id {
+    display: none;
+  }
+
+  .wallet__stat {
+    padding: 0.2rem 0.5rem;
+  }
+
+  .wallet__stat small,
+  .wallet__stat i {
     display: none;
   }
 }

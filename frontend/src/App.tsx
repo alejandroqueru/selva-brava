@@ -312,31 +312,46 @@ export default function App() {
         <div className="topbar__right">
           <MusicToggle />
           {address ? (
-            <div className="pill">
-              <span className="pill__avatar">
+            <div className="wallet">
+              <span className="wallet__avatar">
                 <SpriteIcon name="player" scale={2} />
               </span>
-              <a className="pill__name mono" href={`${EXPLORER}/${address.startsWith('C') ? 'contract' : 'account'}/${address}`} target="_blank" rel="noreferrer">
-                {isPasskey ? '🔑' : '🟢'} {short(address)}
+              <a
+                className="wallet__id"
+                href={`${EXPLORER}/${address.startsWith('C') ? 'contract' : 'account'}/${address}`}
+                target="_blank"
+                rel="noreferrer"
+                title="Ver tu cuenta en Stellar Expert"
+              >
+                <small>{isPasskey ? '🔑 Passkey' : 'Wallet'}</small>
+                <b>{short(address)}</b>
               </a>
               {balance !== null && (
-                <span className="pill__stat" title="Saldo en Testnet">
-                  <SpriteIcon name="tamal" scale={1} /> {fmtXlm(balance / STROOPS)} XLM
+                <span className="wallet__stat" title="Saldo en Testnet">
+                  <small>Saldo</small>
+                  <b>
+                    <SpriteIcon name="tamal" scale={1} /> {fmtXlm(balance / STROOPS)} <i>XLM</i>
+                  </b>
                 </span>
               )}
               {player && (
-                <span className="pill__stat" title="Tu mejor ronda">
-                  🏆 {player.best_rounds}
+                <span className="wallet__stat" title="Tu mejor ronda">
+                  <small>Mejor</small>
+                  <b>
+                    🏆 {player.best_rounds} <i>{player.best_rounds === 1 ? 'ronda' : 'rondas'}</i>
+                  </b>
                 </span>
               )}
-              {isPasskey && !mode && (
-                <button className="chip chip--green" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
-                  ➕ XLM
+              <span className="wallet__actions">
+                {isPasskey && !mode && (
+                  <button className="wallet__btn wallet__btn--green" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
+                    ➕ XLM
+                  </button>
+                )}
+                <button className="wallet__btn" onClick={disconnect} title="Desconectar la wallet">
+                  Salir
                 </button>
-              )}
-              <button className="chip chip--dark" onClick={disconnect}>
-                Salir
-              </button>
+              </span>
             </div>
           ) : (
             <button className="chip chip--gold" onClick={() => setShowConnect(true)}>
