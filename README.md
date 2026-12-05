@@ -9,7 +9,8 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 | 🎮 **Jugar** | **https://alejandroqueru.github.io/selva-brava/** |
 | 📜 **Contrato (Testnet)** | [`CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y`](https://stellar.expert/explorer/testnet/contract/CB5PSHUPAWRPM6FCO3236TXOFCSTGAZLHCYOV2A2MHI6A5AND666IO5Y) |
 | 💰 Entrada | 1 XLM de Testnet · pozo inicial de 9000 XLM |
-| 🦀 Stack | Rust + soroban-sdk 26 · React + Vite + TypeScript + Canvas · Passkey Kit · Stellar Wallets Kit |
+| 🤝 Cooperativo | 2 a 4 jugadores por P2P (WebRTC), gratis, con clasificación on-chain |
+| 🦀 Stack | Rust + soroban-sdk 26 · React + Vite + TypeScript + Canvas · Passkey Kit · Stellar Wallets Kit · Trystero |
 
 ---
 
@@ -27,6 +28,26 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 7. **Cuando caés o te rendís, cobrás.** El contrato te paga según las rondas superadas.
 
 También hay un modo **🎮 Practicar gratis** sin wallet, para que cualquiera pruebe el juego.
+
+## 🤝 Modo cooperativo (2 a 4 jugadores, gratis)
+
+Desde el inicio tocá **Cooperativo** y llegás a un hub con todo a mano:
+
+- **Con amigos:** **Crear sala** te da un código de 4 letras (y un enlace `?sala=CÓDIGO`) para compartir, o escribí el código de un amigo para **unirte**.
+- **Buscar partida:** elegí equipo (Dúo, Trío, Escuadra o cualquiera) y dificultad. El matchmaking te mete en la sala abierta que coincida con más gente o crea una nueva. Arranca sola cuando se llena o 20 s después de que entra el segundo jugador.
+- **Salas públicas:** la lista de salas abiertas de otros jugadores, para entrar con un toque.
+- **Invitaciones:** dentro de una sala ves quién está en línea y lo invitás. Las invitaciones que te llegan aparecen en su panel para aceptar o descartar.
+- **Clasificación cooperativa on-chain:** top 10 por tamaño de equipo y dificultad (Normal, Difícil, Pesadilla).
+
+**Reglas en equipo:** cada quien tiene su color y su manada. Si tu vida llega a 0 quedás **caído** 60 s; si un compañero se te queda al lado 3 s, te levanta con 40 % de vida. Si nadie llega, quedás fuera hasta la siguiente ronda. Al terminar cada ronda todos vuelven y cada uno elige su propia mejora. La partida termina cuando no queda nadie en pie. El jaguar tiene más vida entre más grande sea el equipo.
+
+**Cómo funciona por dentro:**
+
+- **Red P2P sin servidor** con [Trystero](https://github.com/dmotz/trystero): WebRTC entre navegadores, con relays públicos de Nostr solo para encontrarse. GitHub Pages sigue siendo un sitio estático.
+- **El anfitrión manda:** simula la partida completa y manda fotos del estado 15 veces por segundo. Cada cliente mueve su personaje al toque (sin esperar la red), manda su posición 20 veces por segundo e interpola a los animales.
+- **On-chain y gratis:** si el anfitrión tiene wallet, al arrancar firma `coop_start` con las direcciones del equipo y al final `coop_finish`. No hay entrada ni premio; solo la gloria en la tabla. Se aplica la misma antitrampa por ledgers que en solitario.
+
+> Mantené la pestaña del juego visible: el navegador frena las pestañas en segundo plano. El modo cooperativo compensa con un reloj de respaldo, pero se juega mejor al frente.
 
 ### 🐾 Fauna brava (los animales no salen lastimados: solo se espantan)
 
@@ -91,10 +112,12 @@ El registro usa [`passkey-kit`](https://github.com/stellar/passkey-kit) para que
 
 | Dato | Storage | TTL | Cuándo se extiende | Por qué |
 |---|---|---|---|---|
-| `Config`, `Global` | **instance** | 30 días | En cada `enter`/`claim`/`fund`, solo si quedan < 29 días | Configuración y contadores: el contrato (y su WASM) debe vivir mientras alguien juegue. |
+| `Config`, `Global`, `CoopStats` | **instance** | 30 días | En cada `enter`/`claim`/`fund`, solo si quedan < 29 días | Configuración y contadores: el contrato (y su WASM) debe vivir mientras alguien juegue. |
 | `Expedition(jugador)` | **temporary** | **720 ledgers ≈ 1 hora, fijo** | **Nunca** se extiende | Es el **plazo de la partida**: tenés una hora desde que pagás para jugar y cobrar. Si no cobrás, la entrada expira sola y **queda en el pozo** para los demás. Es efímera, así que no tiene sentido pagar renta persistente; y nadie tiene que limpiarla. |
 | `Player(jugador)` | **persistent** | 60 días | Al jugar, solo si quedan < 30 días | Tu historial (mejor ronda, ganado, pagado, tamales) no debe perderse, pero tampoco se paga renta eterna por cuentas inactivas. |
 | `Leaderboard` | **persistent** | 90 días | Al mejorarla **y en cada entrada** si quedan < 60 días | El dato compartido más valioso: se mantiene vivo mientras haya actividad, aunque nadie lo supere. |
+| `CoopRun(anfitrión)` | **temporary** | 720 ledgers ≈ 1 hora, fijo | Nunca | La partida cooperativa abierta: mismo reloj que la expedición, sin plata de por medio. |
+| `CoopBoard(tamaño, dificultad)` | **persistent** | 90 días | Al registrar una partida | Una tabla por combinación de equipo y dificultad. |
 
 ### Decisiones clave
 
@@ -106,7 +129,7 @@ El registro usa [`passkey-kit`](https://github.com/stellar/passkey-kit) para que
 
 > ℹ️ **Honestidad técnica:** el puntaje lo reporta el cliente. La validación por tiempo y los topes limitan lo que alguien podría ganar con trampa, pero no lo eliminan. Para dinero real habría que agregar una prueba de la partida (por ejemplo, repetir en el servidor las entradas del jugador con la semilla on-chain) o un oráculo. Para Testnet y el bootcamp es un equilibrio razonable.
 
-Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contracts/selva/src/lib.rs) (reglas), [`test.rs`](contracts/selva/src/test.rs) (19 tests).
+Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contracts/selva/src/lib.rs) (reglas), [`test.rs`](contracts/selva/src/test.rs) (26 tests).
 
 ---
 
@@ -122,9 +145,12 @@ Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contra
 | `claim(player, rounds, tamales) -> ClaimResult` | Valida, calcula y paga el premio; actualiza historial y tabla. |
 | `fund(from, amount)` | Cualquiera puede donar al pozo. |
 | `config()`, `pool()`, `get_expedition(p)`, `get_player(p)`, `leaderboard()`, `stats()`, `preview(r, t)` | Lecturas. |
+| `coop_start(host, mates, size, difficulty)` | Abre una partida cooperativa gratis (equipo de 2 a 4, dificultad 0 a 2). |
+| `coop_finish(host, rounds, scared) -> u32` | Valida el tiempo y registra al equipo; devuelve el puesto (0 si no entró al top 10). |
+| `coop_board(size, difficulty)`, `coop_stats()` | Clasificación cooperativa y contadores. |
 | `set_entry_fee`, `withdraw`, `upgrade` | Solo admin. |
 
-**Errores:** `1 NoExpedition`, `2 ExpeditionInProgress`, `3 InvalidRounds`, `4 InvalidTamales`, `5 TooFast`, `6 InvalidAmount`.
+**Errores:** `1 NoExpedition`, `2 ExpeditionInProgress`, `3 InvalidRounds`, `4 InvalidTamales`, `5 TooFast`, `6 InvalidAmount`, `7 NoCoopRun`, `8 InvalidTeam`, `9 InvalidDifficulty`.
 
 ### Desde la CLI
 
@@ -142,7 +168,7 @@ stellar contract invoke --id $ID --source yo --network testnet -- leaderboard
 ## 🛠️ Desarrollo local
 
 ```bash
-cargo test                 # 19 tests del contrato
+cargo test                 # 26 tests del contrato
 ./scripts/deploy.sh        # compila, despliega en Testnet y fondea el pozo
 
 cd frontend
@@ -161,6 +187,7 @@ contracts/selva/src
 frontend/src
 ├── game/         # motor survivor: sprites pixel art, mundo, fauna, comidas, armas
 ├── components/   # lobby, HUD, mejoras, fin de partida
+├── coop/         # hub cooperativo, salas P2P (Trystero) y partida en equipo
 ├── stellar.ts    # Soroban RPC, envío de transacciones y firma con passkey
 ├── passkey.ts    # Passkey Kit: crear, conectar y firmar con la smart wallet
 └── wallet.ts     # Stellar Wallets Kit

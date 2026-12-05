@@ -41,6 +41,10 @@ import { SpriteIcon } from './components/SpriteIcon'
 import { Hud } from './components/Hud'
 import { UpgradeModal } from './components/UpgradeModal'
 import { GameOver } from './components/GameOver'
+import { Coop } from './coop/Coop'
+
+const urlRoom = new URLSearchParams(location.search).get('sala')
+if (urlRoom) history.replaceState(null, '', location.pathname)
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`
@@ -65,6 +69,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
 
   const [mode, setMode] = useState<Mode | null>(null)
+  const [coop, setCoop] = useState(!!urlRoom)
+  const [coopPlaying, setCoopPlaying] = useState(false)
   const [gameKey, setGameKey] = useState(0)
   const [hud, setHud] = useState<HudState | null>(null)
   const [upgrade, setUpgrade] = useState<{
@@ -300,8 +306,8 @@ export default function App() {
 
   return (
     <>
-    {!mode && <LobbyBackdrop />}
-    {!mode && !address && showConnect && (
+    {!mode && !coopPlaying && <LobbyBackdrop />}
+    {!mode && !coopPlaying && !address && showConnect && (
       <ConnectModal
         busy={busy}
         error={error}
@@ -314,9 +320,16 @@ export default function App() {
         }}
       />
     )}
-    <div className={`app ${mode ? '' : 'app--home'}`}>
+    <div className={`app ${mode || coopPlaying ? '' : coop ? 'app--coop' : 'app--home'}`}>
       <header className="topbar">
-        <button className="chip chip--brand" onClick={() => !mode && backToLobby()}>
+        <button
+          className="chip chip--brand"
+          onClick={() => {
+            if (mode || coopPlaying) return
+            setCoop(false)
+            backToLobby()
+          }}
+        >
           🌿 <span>SELVA BRAVA</span>
         </button>
         {address ? (
@@ -354,7 +367,18 @@ export default function App() {
       </header>
       {warning && <p className="error">⚠️ {warning}</p>}
 
-      {!mode ? (
+      {!mode && coop ? (
+        <Coop
+          address={address}
+          initialCode={urlRoom}
+          onExit={() => {
+            setCoop(false)
+            setCoopPlaying(false)
+          }}
+          onConnect={() => setShowConnect(true)}
+          onPlaying={setCoopPlaying}
+        />
+      ) : !mode ? (
         <Lobby
           address={address}
           entryStroops={entryStroops}
@@ -371,6 +395,7 @@ export default function App() {
           onResume={() => expedition && launch({ paid: true, seed: expedition.seed })}
           onCloseExpedition={() => doClaim(0, 0)}
           onPractice={() => launch({ paid: false, seed: randomSeed().toString() })}
+          onCoop={() => setCoop(true)}
         />
       ) : (
         <section ref={stageRef} className={`stage ${expanded ? 'stage--expanded' : ''}`}>

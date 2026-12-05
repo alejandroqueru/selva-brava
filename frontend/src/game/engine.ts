@@ -13,7 +13,7 @@ import {
   type UpgradeId,
 } from './data'
 import { Rng } from './rng'
-import { drawSprite, sprites, type Sprite } from './sprites'
+import { drawSprite, sprites, teamSprites, TEAM_COLORS, type Sprite } from './sprites'
 import { CHUNK, World } from './world'
 
 export const VIEW_W = 480
@@ -22,12 +22,81 @@ export const VIEW_H = 270
 const FONT = '8px "Press Start 2P", monospace'
 const MAX_ENEMIES = 230
 const FAR_AWAY = 460
+const DOWN_SECONDS = 60
+const REVIVE_SECONDS = 3
+const REVIVE_RANGE = 26
+const UPGRADE_TIMEOUT = 30
+const SNAP_DT = 1 / 15
+const INPUT_DT = 1 / 20
+const MAX_FX_PER_SNAP = 70
+
+const CAST: AnimalDef[] = [...ANIMALS, JAGUAR]
+const UPGRADE_IDS = UPGRADES.map((u) => u.id)
+const PALETTES = [
+  ['#ffffff', '#d9dde0', '#9aa0a6'],
+  ['#f4c83a', '#f08a24', '#d8382c', '#ffffff'],
+  ['#f4c83a', '#ffffff', '#4fbf4a'],
+  ['#ffffff', '#d9dde0'],
+  ['#7de36f', '#ffffff', '#f4c83a'],
+]
+
+export const DIFFICULTIES = [
+  { name: 'Normal', hp: 1, dmg: 1, spawn: 1 },
+  { name: 'Difícil', hp: 1.4, dmg: 1.25, spawn: 0.85 },
+  { name: 'Pesadilla', hp: 1.9, dmg: 1.5, spawn: 0.7 },
+]
+
+type Levels = Record<UpgradeId, number>
+type Buffs = { chifrijo: number; pipa: number; cafe: number }
+
+interface Slash {
+  angle: number
+  range: number
+  life: number
+}
+
+interface Player {
+  id: string
+  name: string
+  color: number
+  sprite: Sprite
+  x: number
+  y: number
+  tx: number
+  ty: number
+  faceX: number
+  faceY: number
+  moving: boolean
+  hp: number
+  maxHp: number
+  invuln: number
+  hurt: number
+  buffs: Buffs
+  levels: Levels
+  cds: { machete: number; honda: number; bombetas: number; chile: number }
+  slashes: Slash[]
+  tamales: number
+  scared: number
+  eaten: Record<FoodId, number>
+  down: number
+  out: boolean
+  revive: number
+  picked: boolean
+  choices: UpgradeId[]
+  seen: boolean
+}
 
 interface Enemy {
+  id: number
   def: AnimalDef
   sprite: Sprite
   x: number
   y: number
+  fx: number
+  fy: number
+  tx: number
+  ty: number
+  lerp: number
   hp: number
   maxHp: number
   speed: number
@@ -42,6 +111,7 @@ interface Enemy {
   phase: number
   left: boolean
   wet: boolean
+  lastHit: Player | null
 }
 
 interface Shot {
@@ -53,6 +123,7 @@ interface Shot {
   pierce: number
   life: number
   hit: Set<Enemy>
+  owner: Player | null
 }
 
 interface EnemyShot {
@@ -70,6 +141,7 @@ interface Bomb {
   fuse: number
   radius: number
   dmg: number
+  owner: Player | null
 }
 
 interface FoodItem {
@@ -98,10 +170,16 @@ interface FloatText {
   color: string
 }
 
-interface Slash {
-  angle: number
-  range: number
-  life: number
+export interface TeamHud {
+  id: string
+  name: string
+  color: string
+  hp: number
+  maxHp: number
+  down: number
+  out: boolean
+  picked: boolean
+  me: boolean
 }
 
 export interface Hud {
@@ -112,10 +190,23 @@ export interface Hud {
   maxHp: number
   tamales: number
   scared: number
-  buffs: { chifrijo: number; pipa: number; cafe: number }
-  levels: Record<UpgradeId, number>
+  buffs: Buffs
+  levels: Levels
   boss: { hp: number; max: number } | null
   paused: boolean
+  team: TeamHud[] | null
+  waiting: boolean
+  downLeft: number
+  spectating: boolean
+}
+
+export interface TeamResult {
+  id: string
+  name: string
+  color: string
+  scared: number
+  tamales: number
+  foods: Record<FoodId, number>
 }
 
 export interface GameSummary {
@@ -124,16 +215,87 @@ export interface GameSummary {
   scared: number
   victory: boolean
   foods: Record<FoodId, number>
+  team?: TeamResult[]
+}
+
+interface PlayerSnap {
+  id: string
+  x: number
+  y: number
+  f: number
+  m: number
+  hp: number
+  mh: number
+  iv: number
+  dn: number
+  out: number
+  rv: number
+  pk: number
+  bf: number[]
+  lv: number[]
+  sl: number[][]
+  tm: number
+  sc: number
+}
+
+type FxEvent = ['b', number, number, number, number, number] | ['t', number, number, string, string] | ['n', string]
+
+export interface Snapshot {
+  r: number
+  c: number
+  tl: number
+  st: State
+  sc: number
+  p: PlayerSnap[]
+  e: number[]
+  s: number[]
+  es: number[]
+  b: number[]
+  f: number[]
+  fx: FxEvent[]
+}
+
+export type NetMsg =
+  | { k: 'snap'; d: Snapshot }
+  | { k: 'in'; x: number; y: number; fx: number; fy: number; mv: number }
+  | { k: 'up'; c: UpgradeId[]; l: Levels }
+  | { k: 'pick'; id: UpgradeId }
+  | { k: 'over'; s: GameSummary }
+
+export interface TeamMember {
+  id: string
+  name: string
+}
+
+export interface CoopConfig {
+  role: 'host' | 'client'
+  me: string
+  members: TeamMember[]
+  difficulty: number
 }
 
 export interface GameCallbacks {
   onHud: (hud: Hud) => void
-  onUpgrade: (choices: UpgradeDef[], levels: Record<UpgradeId, number>) => void
+  onUpgrade: (choices: UpgradeDef[], levels: Levels) => void
   onGameOver: (summary: GameSummary) => void
   onRoundStart?: (round: number, boss: boolean) => void
+  onNet?: (msg: NetMsg, to?: string) => void
 }
 
 type State = 'playing' | 'upgrade' | 'paused' | 'over'
+
+const freshLevels = (): Levels => ({
+  machete: 1,
+  honda: 1,
+  bombetas: 0,
+  chile: 0,
+  botas: 0,
+  corazon: 0,
+  sombrero: 0,
+  iman: 0,
+})
+
+const freshEaten = (): Record<FoodId, number> => ({ gallopinto: 0, tamal: 0, chifrijo: 0, pipa: 0, cafe: 0 })
 
 export class Game {
   private ctx: CanvasRenderingContext2D
@@ -141,31 +303,21 @@ export class Game {
   private world: World
   private sp = sprites()
   private raf = 0
+  private watchdog = 0
   private last = 0
+  private lastFrame = 0
   private hudTimer = 0
+  private snapTimer = 0
+  private inputTimer = 0
+  private upgradeTimer = 0
   private state: State = 'playing'
+  private role: 'solo' | 'host' | 'client'
+  private diff = DIFFICULTIES[0]
+  private enemyCap = MAX_ENEMIES
 
-  private px = CHUNK / 2
-  private py = CHUNK / 2
-  private faceX = 1
-  private faceY = 0
-  private moving = false
-  private hp = 100
-  private maxHp = 100
-  private invuln = 0
-  private hurt = 0
-  private buffs = { chifrijo: 0, pipa: 0, cafe: 0 }
-  private levels: Record<UpgradeId, number> = {
-    machete: 1,
-    honda: 1,
-    bombetas: 0,
-    chile: 0,
-    botas: 0,
-    corazon: 0,
-    sombrero: 0,
-    iman: 0,
-  }
-  private cds = { machete: 0.5, honda: 0, bombetas: 0, chile: 0 }
+  private players: Player[] = []
+  private me: Player
+  private nextEnemyId = 1
 
   private enemies: Enemy[] = []
   private shots: Shot[] = []
@@ -174,7 +326,7 @@ export class Game {
   private foods: FoodItem[] = []
   private particles: Particle[] = []
   private texts: FloatText[] = []
-  private slashes: Slash[] = []
+  private fxQueue: FxEvent[] = []
 
   private round = 1
   private roundsCleared = 0
@@ -183,10 +335,7 @@ export class Game {
   private foodTimer = 4
   private banner = 0
   private bannerText = ''
-
-  private tamales = 0
   private scared = 0
-  private eaten: Record<FoodId, number> = { gallopinto: 0, tamal: 0, chifrijo: 0, pipa: 0, cafe: 0 }
 
   private keys = new Set<string>()
   private joy: { ox: number; oy: number; x: number; y: number } | null = null
@@ -194,7 +343,7 @@ export class Game {
   private canvas: HTMLCanvasElement
   private cb: GameCallbacks
 
-  constructor(canvas: HTMLCanvasElement, seed: string | number | bigint, cb: GameCallbacks) {
+  constructor(canvas: HTMLCanvasElement, seed: string | number | bigint, cb: GameCallbacks, coop?: CoopConfig) {
     this.canvas = canvas
     this.cb = cb
     canvas.width = VIEW_W
@@ -203,29 +352,99 @@ export class Game {
     this.ctx.imageSmoothingEnabled = false
     this.rng = new Rng(seed)
     this.world = new World(seed)
-    const [startX, startY] = this.world.findDry(this.px, this.py)
-    this.px = startX
-    this.py = startY
+    this.role = coop?.role ?? 'solo'
+    const members = coop?.members ?? [{ id: 'me', name: 'Tú' }]
+    if (coop) {
+      this.diff = DIFFICULTIES[coop.difficulty] ?? DIFFICULTIES[0]
+      this.enemyCap = Math.min(300, 140 + 40 * members.length)
+    }
+    this.players = members.map((m, i) => this.newPlayer(m, i))
+    this.me = this.players.find((p) => p.id === (coop?.me ?? 'me')) ?? this.players[0]
     this.showBanner('RONDA 1')
     this.bind()
   }
 
+  private get coop() {
+    return this.role !== 'solo'
+  }
+
+  private newPlayer(m: TeamMember, i: number): Player {
+    const [x, y] = this.world.findDry(CHUNK / 2 + i * 22, CHUNK / 2 + (i % 2) * 14)
+    return {
+      id: m.id,
+      name: m.name,
+      color: i % TEAM_COLORS.length,
+      sprite: this.role === 'solo' ? this.sp.player : teamSprites()[i % TEAM_COLORS.length],
+      x,
+      y,
+      tx: x,
+      ty: y,
+      faceX: 1,
+      faceY: 0,
+      moving: false,
+      hp: 100,
+      maxHp: 100,
+      invuln: 0,
+      hurt: 0,
+      buffs: { chifrijo: 0, pipa: 0, cafe: 0 },
+      levels: freshLevels(),
+      cds: { machete: 0.5, honda: 0, bombetas: 0, chile: 0 },
+      slashes: [],
+      tamales: 0,
+      scared: 0,
+      eaten: freshEaten(),
+      down: 0,
+      out: false,
+      revive: 0,
+      picked: false,
+      choices: [],
+      seen: false,
+    }
+  }
+
   start() {
     this.last = performance.now()
+    this.lastFrame = this.last
     const loop = (now: number) => {
-      const dt = Math.min(1 / 30, (now - this.last) / 1000)
-      this.last = now
-      if (this.state === 'playing') this.update(dt)
-      this.draw()
-      this.hudTimer -= dt
-      if (this.hudTimer <= 0) {
-        this.hudTimer = 0.1
-        this.emitHud()
-      }
+      this.frame(now)
       if (this.state !== 'over') this.raf = requestAnimationFrame(loop)
     }
     this.raf = requestAnimationFrame(loop)
+    if (this.coop) {
+      this.watchdog = window.setInterval(() => {
+        const now = performance.now()
+        if (this.state !== 'over' && now - this.lastFrame > 150) this.frame(now)
+      }, 100)
+    }
     this.cb.onRoundStart?.(1, false)
+  }
+
+  private frame(now: number) {
+    const elapsed = Math.max(0, (now - this.last) / 1000)
+    this.last = now
+    this.lastFrame = now
+    const steps = this.coop ? Math.max(1, Math.min(30, Math.ceil(elapsed * 30))) : 1
+    const dt = this.coop ? Math.min(elapsed, 1) / steps : Math.min(1 / 30, elapsed)
+    for (let i = 0; i < steps && this.state !== 'over'; i++) {
+      if (this.role === 'client') this.clientUpdate(dt)
+      else if (this.state === 'playing') this.update(dt)
+      else if (this.state === 'upgrade' && this.role === 'host') this.upgradeWait(dt)
+    }
+    if (this.state === 'over') return
+    this.draw()
+    const spent = dt * steps
+    this.hudTimer -= spent
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.1
+      this.emitHud()
+    }
+    if (this.role === 'host') {
+      this.snapTimer -= spent
+      if (this.snapTimer <= 0) {
+        this.snapTimer = SNAP_DT
+        this.cb.onNet?.({ k: 'snap', d: this.snapshot() })
+      }
+    }
   }
 
   debugStep(frames: number, dt = 1 / 30, keys: string[] = []) {
@@ -233,11 +452,13 @@ export class Game {
     for (let i = 0; i < frames && this.state === 'playing'; i++) this.update(dt)
     this.draw()
     this.emitHud()
-    return { state: this.state, round: this.round, hp: this.hp, enemies: this.enemies.length, scared: this.scared, foods: this.foods.length, tamales: this.tamales }
+    const me = this.me
+    return { state: this.state, round: this.round, hp: me.hp, enemies: this.enemies.length, scared: this.scared, foods: this.foods.length, tamales: me.tamales }
   }
 
   destroy() {
     cancelAnimationFrame(this.raf)
+    clearInterval(this.watchdog)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     this.canvas.removeEventListener('pointerdown', this.onPointerDown)
@@ -246,6 +467,7 @@ export class Game {
   }
 
   togglePause() {
+    if (this.coop) return
     if (this.state === 'playing') this.state = 'paused'
     else if (this.state === 'paused') {
       this.state = 'playing'
@@ -255,27 +477,73 @@ export class Game {
   }
 
   surrender() {
-    if (this.state === 'over') return
+    if (this.state === 'over' || this.role === 'client') return
     this.finish(false)
   }
 
   chooseUpgrade(id: UpgradeId) {
     if (this.state !== 'upgrade') return
-    this.levels[id] += 1
-    if (id === 'corazon') {
-      this.maxHp += 20
-      this.hp = Math.min(this.maxHp, this.hp + 40)
+    if (this.role === 'client') {
+      if (this.me.picked) return
+      this.me.picked = true
+      this.cb.onNet?.({ k: 'pick', id })
+      this.emitHud()
+      return
     }
-    this.round += 1
-    this.timeLeft = ROUND_SECONDS
-    this.spawnTimer = 1.2
-    const boss = this.round % 5 === 0
-    if (boss) this.spawnJaguar()
-    else if (this.round >= 2) this.spawnHorde()
-    this.showBanner(boss ? `RONDA ${this.round} · ¡JAGUAR!` : `RONDA ${this.round}`)
-    this.state = 'playing'
-    this.last = performance.now()
-    this.cb.onRoundStart?.(this.round, boss)
+    if (this.role === 'solo') {
+      this.levelUp(this.me, id)
+      this.nextRound()
+      return
+    }
+    this.applyPick(this.me, id)
+  }
+
+  receive(msg: NetMsg, from: string) {
+    if (this.role === 'host') {
+      const p = this.players.find((q) => q.id === from)
+      if (!p) return
+      if (msg.k === 'in') {
+        if (!this.alive(p)) return
+        p.tx = msg.x
+        p.ty = msg.y
+        if (!p.seen) {
+          p.x = msg.x
+          p.y = msg.y
+          p.seen = true
+        }
+        p.faceX = msg.fx
+        p.faceY = msg.fy
+        p.moving = msg.mv === 1
+      } else if (msg.k === 'pick' && this.state === 'upgrade') {
+        this.applyPick(p, msg.id)
+      }
+      return
+    }
+    if (this.role !== 'client' || this.state === 'over') return
+    if (msg.k === 'snap') this.applySnapshot(msg.d)
+    else if (msg.k === 'up') {
+      this.state = 'upgrade'
+      this.me.picked = false
+      this.me.choices = msg.c
+      this.emitHud()
+      this.cb.onUpgrade(
+        msg.c.map((id) => UPGRADES.find((u) => u.id === id)!),
+        msg.l,
+      )
+    } else if (msg.k === 'over') {
+      const mine = msg.s.team?.find((t) => t.id === this.me.id)
+      this.endWith({ ...msg.s, tamales: mine?.tamales ?? 0, foods: mine?.foods ?? freshEaten() })
+    }
+  }
+
+  removeMember(id: string) {
+    const p = this.players.find((q) => q.id === id)
+    if (!p || p === this.me) return
+    this.players = this.players.filter((q) => q !== p)
+    if (this.role !== 'host') return
+    this.say(p.x, p.y - 16, `${p.name} se fue`, '#ff8a7a')
+    if (this.state === 'upgrade') this.maybeNextRound()
+    else if (this.state === 'playing' && this.living().length === 0) this.finish(false)
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -326,96 +594,177 @@ export class Game {
     return len > 0 ? [x / len, y / len] : [0, 0]
   }
 
+  private alive(p: Player) {
+    return p.down <= 0 && !p.out
+  }
+
+  private living() {
+    return this.players.filter((p) => this.alive(p))
+  }
+
+  private nearestPlayer(x: number, y: number): [Player | null, number] {
+    let best: Player | null = null
+    let bd = Infinity
+    for (const p of this.players) {
+      if (!this.alive(p)) continue
+      const d = Math.hypot(p.x - x, p.y - y)
+      if (d < bd) {
+        bd = d
+        best = p
+      }
+    }
+    return [best, bd]
+  }
+
   private update(dt: number) {
     this.timeLeft -= dt
     this.banner = Math.max(0, this.banner - dt)
-    this.invuln = Math.max(0, this.invuln - dt)
-    this.hurt = Math.max(0, this.hurt - dt)
-    for (const b of ['chifrijo', 'pipa', 'cafe'] as const) {
-      this.buffs[b] = Math.max(0, this.buffs[b] - dt)
+    for (const p of this.players) {
+      p.invuln = Math.max(0, p.invuln - dt)
+      p.hurt = Math.max(0, p.hurt - dt)
+      for (const b of ['chifrijo', 'pipa', 'cafe'] as const) p.buffs[b] = Math.max(0, p.buffs[b] - dt)
     }
 
-    this.updatePlayer(dt)
+    this.updatePlayers(dt)
     this.updateSpawns(dt)
     this.updateEnemies(dt)
-    this.updateWeapons(dt)
+    for (const p of this.living()) this.updateWeapons(p, dt)
+    this.updateBombs(dt)
     this.updateShots(dt)
     this.updateFoods(dt)
     this.updateFx(dt)
 
-    if (this.hp <= 0) {
-      this.finish(false)
-      return
+    if (this.role === 'solo') {
+      if (this.me.hp <= 0) {
+        this.finish(false)
+        return
+      }
+    } else {
+      for (const p of this.players) {
+        if (p.hp <= 0 && this.alive(p)) {
+          p.hp = 0
+          p.down = DOWN_SECONDS
+          p.revive = 0
+          p.slashes = []
+          this.say(p.x, p.y - 18, `¡${p.name} cayó!`, '#ff6b5b')
+        }
+      }
+      if (this.living().length === 0) {
+        this.finish(false)
+        return
+      }
     }
     if (this.timeLeft <= 0) this.clearRound()
   }
 
-  private updatePlayer(dt: number) {
-    const [ix, iy] = this.input()
-    this.moving = ix !== 0 || iy !== 0
-    if (this.moving) {
-      this.faceX = ix
-      this.faceY = iy
+  private moveSelf(dt: number) {
+    const me = this.me
+    if (!this.alive(me)) {
+      me.moving = false
+      return
     }
-    const wet = this.world.isWater(this.px, this.py) ? 0.6 : 1
-    const speed = 72 * (1 + 0.12 * this.levels.botas) * (this.buffs.pipa > 0 ? 1.5 : 1) * wet
-    this.px += ix * speed * dt
-    this.py += iy * speed * dt
+    const [ix, iy] = this.input()
+    me.moving = ix !== 0 || iy !== 0
+    if (me.moving) {
+      me.faceX = ix
+      me.faceY = iy
+    }
+    const wet = this.world.isWater(me.x, me.y) ? 0.6 : 1
+    const speed = 72 * (1 + 0.12 * me.levels.botas) * (me.buffs.pipa > 0 ? 1.5 : 1) * wet
+    me.x += ix * speed * dt
+    me.y += iy * speed * dt
+  }
+
+  private updatePlayers(dt: number) {
+    this.moveSelf(dt)
+    for (const p of this.players) {
+      if (p !== this.me && this.alive(p)) {
+        const k = Math.min(1, dt * 12)
+        p.x += (p.tx - p.x) * k
+        p.y += (p.ty - p.y) * k
+      }
+      if (p.down <= 0) continue
+      p.down -= dt
+      const helper = this.living().find((q) => Math.hypot(q.x - p.x, q.y - p.y) < REVIVE_RANGE)
+      p.revive = helper ? p.revive + dt : Math.max(0, p.revive - dt * 0.5)
+      if (p.revive >= REVIVE_SECONDS) {
+        p.down = 0
+        p.revive = 0
+        p.hp = p.maxHp * 0.4
+        p.invuln = 2
+        p.tx = p.x
+        p.ty = p.y
+        this.say(p.x, p.y - 18, '¡De vuelta!', '#7de36f')
+        this.burst(p.x, p.y, 4, 18, 60)
+      } else if (p.down <= 0) {
+        p.down = 0
+        p.out = true
+        this.say(p.x, p.y - 18, `${p.name} espera la próxima ronda`, '#ff8a7a')
+      }
+    }
   }
 
   private get difficulty() {
     const r = this.round - 1
     return {
-      hp: 1 + r * 0.16,
+      hp: (1 + r * 0.16) * this.diff.hp,
       speed: 1 + Math.min(r, 20) * 0.015,
-      dmg: 1 + r * 0.06,
+      dmg: (1 + r * 0.06) * this.diff.dmg,
     }
   }
 
   private updateSpawns(dt: number) {
     this.spawnTimer -= dt
     if (this.spawnTimer > 0) return
-    this.spawnTimer = Math.max(0.16, 1.3 - this.round * 0.06)
-    if (this.enemies.length >= MAX_ENEMIES) return
-    this.spawnGroup()
-    if (this.round >= 3 && this.rng.next() < Math.min(0.6, this.round * 0.05)) this.spawnGroup()
-  }
-
-  private spawnGroup() {
-    const pool = ANIMALS.filter((a) => a.from <= this.round)
-    const def = this.rng.weighted(pool, (a) => a.weight)
-    const [x, y] = this.spawnPoint()
-    const n = def.pack ? Math.min(this.rng.int(def.pack[0], def.pack[1]), 2 + Math.ceil(this.round / 2)) : 1
-    for (let i = 0; i < n; i++) {
-      this.addEnemy(def, x + this.rng.range(-14, 14), y + this.rng.range(-14, 14))
+    this.spawnTimer = Math.max(0.16, 1.3 - this.round * 0.06) * this.diff.spawn
+    for (const p of this.living()) {
+      if (this.enemies.length >= this.enemyCap) return
+      this.spawnGroup(p)
+      if (this.round >= 3 && this.rng.next() < Math.min(0.6, this.round * 0.05)) this.spawnGroup(p)
     }
   }
 
-  private spawnHorde() {
+  private spawnGroup(p: Player) {
+    const pool = ANIMALS.filter((a) => a.from <= this.round)
+    const def = this.rng.weighted(pool, (a) => a.weight)
+    const [x, y] = this.spawnPoint(p)
+    const n = def.pack ? Math.min(this.rng.int(def.pack[0], def.pack[1]), 2 + Math.ceil(this.round / 2)) : 1
+    for (let i = 0; i < n; i++) {
+      this.addEnemy(def, x + this.rng.range(-14, 14), y + this.rng.range(-14, 14), p)
+    }
+  }
+
+  private spawnHorde(p: Player) {
     const pool = ANIMALS.filter((a) => a.from <= this.round && a.behavior !== 'tank')
     const n = Math.min(4 + this.round, 24)
     const offset = this.rng.range(0, Math.PI * 2)
     for (let i = 0; i < n; i++) {
       const def = this.rng.weighted(pool, (a) => a.weight)
       const ang = offset + (i / n) * Math.PI * 2
-      this.addEnemy(def, this.px + Math.cos(ang) * 230, this.py + Math.sin(ang) * 150)
+      this.addEnemy(def, p.x + Math.cos(ang) * 230, p.y + Math.sin(ang) * 150, p)
     }
   }
 
-  private spawnPoint(): [number, number] {
+  private spawnPoint(p: Player): [number, number] {
     const ang = this.rng.range(0, Math.PI * 2)
     const dist = this.rng.range(250, 300)
-    return [this.px + Math.cos(ang) * dist, this.py + Math.sin(ang) * dist]
+    return [p.x + Math.cos(ang) * dist, p.y + Math.sin(ang) * dist]
   }
 
-  private addEnemy(def: AnimalDef, x: number, y: number, hpMult = 1) {
+  private addEnemy(def: AnimalDef, x: number, y: number, near: Player, hpMult = 1) {
     const d = this.difficulty
     const hp = def.hp * d.hp * hpMult
     this.enemies.push({
+      id: this.nextEnemyId++,
       def,
       sprite: this.sp[def.id],
       x,
       y,
+      fx: x,
+      fy: y,
+      tx: x,
+      ty: y,
+      lerp: 1,
       hp,
       maxHp: hp,
       speed: def.speed * d.speed * this.rng.range(0.9, 1.1),
@@ -428,15 +777,19 @@ export class Game {
       dx: 0,
       dy: 0,
       phase: this.rng.range(0, Math.PI * 2),
-      left: x > this.px,
+      left: x > near.x,
       wet: false,
+      lastHit: null,
     })
   }
 
   private spawnJaguar() {
-    const [x, y] = this.spawnPoint()
+    const living = this.living()
+    const target = living.length ? this.rng.pick(living) : this.me
+    const [x, y] = this.spawnPoint(target)
     const tier = this.round / 5
-    this.addEnemy(JAGUAR, x, y, 1 + (tier - 1) * 0.9)
+    const team = 1 + 0.6 * (this.players.length - 1)
+    this.addEnemy(JAGUAR, x, y, target, (1 + (tier - 1) * 0.9) * team)
   }
 
   private updateEnemies(dt: number) {
@@ -446,9 +799,11 @@ export class Game {
       e.touchCd = Math.max(0, e.touchCd - dt)
       e.t += dt
       e.cd -= dt
-      const dx = this.px - e.x
-      const dy = this.py - e.y
-      const dist = Math.hypot(dx, dy) || 1
+      const [target, dist0] = this.nearestPlayer(e.x, e.y)
+      if (!target) continue
+      const dx = target.x - e.x
+      const dy = target.y - e.y
+      const dist = dist0 || 1
       const ux = dx / dist
       const uy = dy / dist
       let vx = ux * e.speed
@@ -526,7 +881,7 @@ export class Game {
       e.x += vx * dt * water
       e.y += vy * dt * water
       if (dist > FAR_AWAY) {
-        const [nx, ny] = this.spawnPoint()
+        const [nx, ny] = this.spawnPoint(target)
         e.x = nx
         e.y = ny
       }
@@ -534,7 +889,7 @@ export class Game {
 
       if (dist < e.def.radius + 6 && e.touchCd <= 0) {
         e.touchCd = 0.8
-        this.damagePlayer(e.damage)
+        this.damagePlayer(target, e.damage)
       }
     }
 
@@ -562,87 +917,92 @@ export class Game {
     }
   }
 
-  private damagePlayer(amount: number) {
-    if (this.invuln > 0) return
-    const dmg = amount * (1 - 0.1 * this.levels.sombrero)
-    this.hp -= dmg
-    this.invuln = 0.35
-    this.hurt = 0.25
-    this.say(this.px, this.py - 14, `-${Math.round(dmg)}`, '#ff6b5b')
+  private damagePlayer(p: Player, amount: number) {
+    if (p.invuln > 0 || !this.alive(p)) return
+    const dmg = amount * (1 - 0.1 * p.levels.sombrero)
+    p.hp -= dmg
+    p.invuln = 0.35
+    p.hurt = 0.25
+    this.say(p.x, p.y - 14, `-${Math.round(dmg)}`, '#ff6b5b')
   }
 
-  private updateWeapons(dt: number) {
-    const haste = this.buffs.cafe > 0 ? 0.5 : 1
-    const power = this.buffs.chifrijo > 0 ? 2 : 1
-    const L = this.levels
+  private updateWeapons(p: Player, dt: number) {
+    const haste = p.buffs.cafe > 0 ? 0.5 : 1
+    const power = p.buffs.chifrijo > 0 ? 2 : 1
+    const L = p.levels
 
-    this.cds.machete -= dt
-    if (L.machete > 0 && this.cds.machete <= 0) {
-      this.cds.machete = (0.95 - 0.08 * L.machete) * haste
+    p.cds.machete -= dt
+    if (L.machete > 0 && p.cds.machete <= 0) {
+      p.cds.machete = (0.95 - 0.08 * L.machete) * haste
       const range = 28 + 5 * L.machete
       const dmg = (10 + 4 * L.machete) * power
-      const near = this.nearest(range + 16)
-      const base = near ? Math.atan2(near.y - this.py, near.x - this.px) : Math.atan2(this.faceY, this.faceX)
+      const near = this.nearest(p, range + 16)
+      const base = near ? Math.atan2(near.y - p.y, near.x - p.x) : Math.atan2(p.faceY, p.faceX)
       const angles = L.machete >= 3 ? [base, base + Math.PI] : [base]
       for (const ang of angles) {
-        this.slashes.push({ angle: ang, range, life: 0.16 })
+        p.slashes.push({ angle: ang, range, life: 0.16 })
         for (const e of this.enemies) {
-          const dx = e.x - this.px
-          const dy = e.y - this.py
+          const dx = e.x - p.x
+          const dy = e.y - p.y
           const d = Math.hypot(dx, dy)
           if (d > range + e.def.radius) continue
           if (Math.abs(angleDiff(Math.atan2(dy, dx), ang)) > 1.35) continue
-          this.hit(e, dmg, dx / (d || 1), dy / (d || 1), 10)
+          this.hit(e, dmg, dx / (d || 1), dy / (d || 1), 10, p)
         }
       }
     }
 
-    this.cds.honda -= dt
-    if (L.honda > 0 && this.cds.honda <= 0) {
-      const target = this.nearest(230)
+    p.cds.honda -= dt
+    if (L.honda > 0 && p.cds.honda <= 0) {
+      const target = this.nearest(p, 230)
       if (target) {
-        this.cds.honda = (1.05 - 0.08 * L.honda) * haste
-        const ang = Math.atan2(target.y - this.py, target.x - this.px)
+        p.cds.honda = (1.05 - 0.08 * L.honda) * haste
+        const ang = Math.atan2(target.y - p.y, target.x - p.x)
         for (let i = 0; i < L.honda; i++) {
           const a = ang + (i - (L.honda - 1) / 2) * 0.16
           this.shots.push({
-            x: this.px,
-            y: this.py - 3,
+            x: p.x,
+            y: p.y - 3,
             vx: Math.cos(a) * 210,
             vy: Math.sin(a) * 210,
             dmg: (5 + 2 * L.honda) * power,
             pierce: L.honda >= 4 ? 2 : 0,
             life: 1.2,
             hit: new Set(),
+            owner: p,
           })
         }
       }
     }
 
-    this.cds.bombetas -= dt
-    if (L.bombetas > 0 && this.cds.bombetas <= 0) {
-      this.cds.bombetas = (3.2 - 0.35 * L.bombetas) * haste
-      const near = this.enemies.filter((e) => Math.hypot(e.x - this.px, e.y - this.py) < 190)
+    p.cds.bombetas -= dt
+    if (L.bombetas > 0 && p.cds.bombetas <= 0) {
+      p.cds.bombetas = (3.2 - 0.35 * L.bombetas) * haste
+      const near = this.enemies.filter((e) => Math.hypot(e.x - p.x, e.y - p.y) < 190)
       const t = near.length ? this.rng.pick(near) : null
       this.bombs.push({
-        x: t ? t.x : this.px + this.rng.range(-60, 60),
-        y: t ? t.y : this.py + this.rng.range(-60, 60),
+        x: t ? t.x : p.x + this.rng.range(-60, 60),
+        y: t ? t.y : p.y + this.rng.range(-60, 60),
         fuse: 0.55,
         radius: 22 + 5 * L.bombetas,
         dmg: (12 + 6 * L.bombetas) * power,
+        owner: p,
       })
     }
 
-    this.cds.chile -= dt
-    if (L.chile > 0 && this.cds.chile <= 0) {
-      this.cds.chile = 0.5 * haste
-      const r = this.chileRadius
+    p.cds.chile -= dt
+    if (L.chile > 0 && p.cds.chile <= 0) {
+      p.cds.chile = 0.5 * haste
+      const r = chileRadius(p)
       const dmg = (2 + 2 * L.chile) * power
       for (const e of this.enemies) {
-        if (Math.hypot(e.x - this.px, e.y - this.py) < r + e.def.radius) this.hit(e, dmg, 0, 0, 0)
+        if (Math.hypot(e.x - p.x, e.y - p.y) < r + e.def.radius) this.hit(e, dmg, 0, 0, 0, p)
       }
     }
+    p.slashes = p.slashes.filter((s) => (s.life -= dt) > 0)
+  }
 
+  private updateBombs(dt: number) {
     for (const b of this.bombs) {
       b.fuse -= dt
       if (b.fuse <= 0) {
@@ -650,26 +1010,22 @@ export class Game {
           const dx = e.x - b.x
           const dy = e.y - b.y
           const d = Math.hypot(dx, dy)
-          if (d < b.radius + e.def.radius) this.hit(e, b.dmg, dx / (d || 1), dy / (d || 1), 14)
+          if (d < b.radius + e.def.radius) this.hit(e, b.dmg, dx / (d || 1), dy / (d || 1), 14, b.owner)
         }
-        this.burst(b.x, b.y, ['#f4c83a', '#f08a24', '#d8382c', '#ffffff'], 26, 90)
+        this.burst(b.x, b.y, 1, 26, 90)
         this.say(b.x, b.y - 8, '¡PUM!', '#f4c83a')
       }
     }
     this.bombs = this.bombs.filter((b) => b.fuse > 0)
-    this.slashes = this.slashes.filter((s) => (s.life -= dt) > 0)
+    for (const p of this.players) if (!this.alive(p)) p.slashes = p.slashes.filter((s) => (s.life -= dt) > 0)
     this.reap()
   }
 
-  private get chileRadius() {
-    return 20 + 7 * this.levels.chile
-  }
-
-  private nearest(max: number): Enemy | null {
+  private nearest(p: Player, max: number): Enemy | null {
     let best: Enemy | null = null
     let bd = max
     for (const e of this.enemies) {
-      const d = Math.hypot(e.x - this.px, e.y - this.py)
+      const d = Math.hypot(e.x - p.x, e.y - p.y)
       if (d < bd) {
         bd = d
         best = e
@@ -678,9 +1034,10 @@ export class Game {
     return best
   }
 
-  private hit(e: Enemy, dmg: number, nx: number, ny: number, knock: number) {
+  private hit(e: Enemy, dmg: number, nx: number, ny: number, knock: number, by: Player | null) {
     e.hp -= dmg
     e.flash = 0.1
+    if (by) e.lastHit = by
     const k = e.def.behavior === 'boss' || e.def.behavior === 'tank' ? knock * 0.25 : knock
     e.x += nx * k
     e.y += ny * k
@@ -694,11 +1051,13 @@ export class Game {
         continue
       }
       this.scared += 1
-      this.burst(e.x, e.y, ['#ffffff', '#d9dde0', '#9aa0a6'], e.def.behavior === 'boss' ? 40 : 8, 40)
+      ;(e.lastHit ?? this.me).scared += 1
+      this.burst(e.x, e.y, 0, e.def.behavior === 'boss' ? 40 : 8, 40)
       if (e.def.behavior === 'boss') {
         this.say(e.x, e.y - 16, '¡El jaguar se fue!', '#f4c83a')
         this.dropFood(FOODS.find((f) => f.id === 'tamal')!, e.x - 8, e.y)
         this.dropFood(FOODS.find((f) => f.id === 'gallopinto')!, e.x + 8, e.y)
+        if (this.coop) this.dropFood(FOODS.find((f) => f.id === 'gallopinto')!, e.x, e.y + 10)
       } else {
         if (this.rng.next() < 0.18) this.say(e.x, e.y - 10, e.def.shout, '#ffffff')
         if (this.rng.next() < 0.03) this.dropFood(this.rng.weighted(FOODS, (f) => f.weight), e.x, e.y)
@@ -716,7 +1075,7 @@ export class Game {
         if (s.hit.has(e)) continue
         if (Math.hypot(e.x - s.x, e.y - s.y) < e.def.radius + 3) {
           s.hit.add(e)
-          this.hit(e, s.dmg, s.vx / 210, s.vy / 210, 5)
+          this.hit(e, s.dmg, s.vx / 210, s.vy / 210, 5, s.owner)
           if (s.pierce-- <= 0) {
             s.life = 0
             break
@@ -731,9 +1090,12 @@ export class Game {
       s.x += s.vx * dt
       s.y += s.vy * dt
       s.life -= dt
-      if (Math.hypot(s.x - this.px, s.y - this.py) < 7) {
-        s.life = 0
-        this.damagePlayer(s.dmg)
+      for (const p of this.players) {
+        if (this.alive(p) && Math.hypot(s.x - p.x, s.y - p.y) < 7) {
+          s.life = 0
+          this.damagePlayer(p, s.dmg)
+          break
+        }
       }
     }
     this.enemyShots = this.enemyShots.filter((s) => s.life > 0)
@@ -741,83 +1103,103 @@ export class Game {
 
   private updateFoods(dt: number) {
     this.foodTimer -= dt
-    if (this.foodTimer <= 0) {
-      this.foodTimer = this.rng.range(6, 10)
+    const living = this.living()
+    if (this.foodTimer <= 0 && living.length) {
+      this.foodTimer = this.rng.range(6, 10) / Math.sqrt(living.length)
+      const p = this.rng.pick(living)
       const ang = this.rng.range(0, Math.PI * 2)
       const d = this.rng.range(60, 150)
-      this.dropFood(
-        this.rng.weighted(FOODS, (f) => f.weight),
-        this.px + Math.cos(ang) * d,
-        this.py + Math.sin(ang) * d,
-      )
+      this.dropFood(this.rng.weighted(FOODS, (f) => f.weight), p.x + Math.cos(ang) * d, p.y + Math.sin(ang) * d)
     }
-    const reach = 12 + 14 * this.levels.iman
     for (const f of this.foods) {
       f.life -= dt
-      const d = Math.hypot(f.x - this.px, f.y - this.py)
-      if (d < reach * 2 && this.levels.iman > 0) {
-        f.x += ((this.px - f.x) / d) * 60 * dt
-        f.y += ((this.py - f.y) / d) * 60 * dt
+      const [p, d] = this.nearestPlayer(f.x, f.y)
+      if (!p) continue
+      const reach = 12 + 14 * p.levels.iman
+      if (d < reach * 2 && p.levels.iman > 0) {
+        f.x += ((p.x - f.x) / d) * 60 * dt
+        f.y += ((p.y - f.y) / d) * 60 * dt
       }
       if (d < reach) {
         f.life = 0
-        this.eat(f.def)
+        this.eat(p, f.def)
       }
     }
     this.foods = this.foods.filter((f) => f.life > 0)
   }
 
   private dropFood(def: FoodDef, x: number, y: number) {
-    this.foods.push({
-      def,
-      x,
-      y,
-      life: 18,
-    })
+    this.foods.push({ def, x, y, life: 18 })
   }
 
-  private eat(def: FoodDef) {
-    this.eaten[def.id] += 1
+  private eat(p: Player, def: FoodDef) {
+    p.eaten[def.id] += 1
     switch (def.id) {
       case 'gallopinto':
-        this.hp = Math.min(this.maxHp, this.hp + 35)
+        p.hp = Math.min(p.maxHp, p.hp + 35)
         break
       case 'tamal':
-        this.tamales += 1
+        p.tamales += 1
         break
       case 'chifrijo':
-        this.buffs.chifrijo = BUFF_SECONDS
+        p.buffs.chifrijo = BUFF_SECONDS
         break
       case 'pipa':
-        this.buffs.pipa = BUFF_SECONDS
-        this.hp = Math.min(this.maxHp, this.hp + 10)
+        p.buffs.pipa = BUFF_SECONDS
+        p.hp = Math.min(p.maxHp, p.hp + 10)
         break
       case 'cafe':
-        this.buffs.cafe = BUFF_SECONDS
+        p.buffs.cafe = BUFF_SECONDS
         break
     }
-    this.say(this.px, this.py - 18, `${def.name}!`, '#f4c83a')
-    this.burst(this.px, this.py, ['#f4c83a', '#ffffff', '#4fbf4a'], 12, 50)
+    this.say(p.x, p.y - 18, `${def.name}!`, '#f4c83a')
+    this.burst(p.x, p.y, 2, 12, 50)
   }
 
   private clearRound() {
     this.roundsCleared = this.round
-    for (const e of this.enemies) this.burst(e.x, e.y, ['#ffffff', '#d9dde0'], 4, 30)
+    for (const e of this.enemies.slice(0, 40)) this.burst(e.x, e.y, 3, 4, 30)
     this.enemies = []
     this.enemyShots = []
     this.bombs = []
-    this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.1)
+    for (const p of this.players) {
+      if (this.alive(p)) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.1)
+      else {
+        p.down = 0
+        p.out = false
+        p.revive = 0
+        p.hp = p.maxHp * 0.3
+        p.invuln = 1.5
+        p.tx = p.x
+        p.ty = p.y
+      }
+    }
     if (this.round >= MAX_ROUNDS) {
       this.finish(true)
       return
     }
     this.state = 'upgrade'
+    if (this.role === 'solo') {
+      this.emitHud()
+      this.cb.onUpgrade(this.pickUpgrades(this.me), { ...this.me.levels })
+      return
+    }
+    this.upgradeTimer = UPGRADE_TIMEOUT
+    for (const p of this.players) {
+      p.choices = this.pickUpgrades(p).map((u) => u.id)
+      p.picked = p.choices.length === 0
+    }
     this.emitHud()
-    this.cb.onUpgrade(this.pickUpgrades(), { ...this.levels })
+    for (const p of this.players) {
+      if (p.picked) continue
+      if (p === this.me) this.cb.onUpgrade(p.choices.map((id) => UPGRADES.find((u) => u.id === id)!), { ...p.levels })
+      else this.cb.onNet?.({ k: 'up', c: p.choices, l: { ...p.levels } }, p.id)
+    }
+    this.maybeNextRound()
   }
 
-  private pickUpgrades(): UpgradeDef[] {
-    const available = UPGRADES.filter((u) => this.levels[u.id] < u.max)
+  private pickUpgrades(p: Player): UpgradeDef[] {
+    const available = UPGRADES.filter((u) => p.levels[u.id] < u.max)
     const out: UpgradeDef[] = []
     while (out.length < 3 && available.length) {
       const i = Math.floor(this.rng.next() * available.length)
@@ -826,38 +1208,126 @@ export class Game {
     return out
   }
 
+  private levelUp(p: Player, id: UpgradeId) {
+    p.levels[id] += 1
+    if (id === 'corazon') {
+      p.maxHp += 20
+      p.hp = Math.min(p.maxHp, p.hp + 40)
+    }
+  }
+
+  private applyPick(p: Player, id: UpgradeId) {
+    if (p.picked || !p.choices.includes(id)) return
+    this.levelUp(p, id)
+    p.picked = true
+    this.emitHud()
+    this.maybeNextRound()
+  }
+
+  private upgradeWait(dt: number) {
+    this.upgradeTimer -= dt
+    this.banner = Math.max(0, this.banner - dt)
+    this.updateFx(dt)
+    if (this.upgradeTimer > 0) return
+    for (const p of this.players) if (!p.picked) this.applyPick(p, p.choices[0])
+  }
+
+  private maybeNextRound() {
+    if (this.state === 'upgrade' && this.players.every((p) => p.picked)) this.nextRound()
+  }
+
+  private nextRound() {
+    this.round += 1
+    this.timeLeft = ROUND_SECONDS
+    this.spawnTimer = 1.2
+    const boss = this.round % 5 === 0
+    if (boss) this.spawnJaguar()
+    else if (this.round >= 2) for (const p of this.living()) this.spawnHorde(p)
+    this.showBanner(boss ? `RONDA ${this.round} · ¡JAGUAR!` : `RONDA ${this.round}`)
+    this.state = 'playing'
+    this.last = performance.now()
+    this.emitHud()
+    this.cb.onRoundStart?.(this.round, boss)
+  }
+
   private finish(victory: boolean) {
+    const team = this.coop
+      ? this.players.map((p) => ({
+          id: p.id,
+          name: p.name,
+          color: TEAM_COLORS[p.color],
+          scared: p.scared,
+          tamales: p.tamales,
+          foods: { ...p.eaten },
+        }))
+      : undefined
+    const summary: GameSummary = {
+      rounds: this.roundsCleared,
+      tamales: this.me.tamales,
+      scared: this.coop ? this.scared : this.me.scared,
+      victory,
+      foods: { ...this.me.eaten },
+      team,
+    }
+    if (this.role === 'host') {
+      this.cb.onNet?.({ k: 'snap', d: this.snapshot() })
+      this.cb.onNet?.({ k: 'over', s: summary })
+    }
+    this.endWith(summary)
+  }
+
+  private endWith(summary: GameSummary) {
     this.state = 'over'
     this.emitHud()
     this.draw()
     cancelAnimationFrame(this.raf)
-    this.cb.onGameOver({
-      rounds: this.roundsCleared,
-      tamales: this.tamales,
-      scared: this.scared,
-      victory,
-      foods: { ...this.eaten },
-    })
+    clearInterval(this.watchdog)
+    this.cb.onGameOver(summary)
   }
 
   private emitHud() {
     const boss = this.enemies.find((e) => e.def.behavior === 'boss')
+    const me = this.me
     this.cb.onHud({
       round: this.round,
       cleared: this.roundsCleared,
       timeLeft: Math.max(0, this.timeLeft),
-      hp: Math.max(0, this.hp),
-      maxHp: this.maxHp,
-      tamales: this.tamales,
-      scared: this.scared,
-      buffs: { ...this.buffs },
-      levels: { ...this.levels },
+      hp: Math.max(0, me.hp),
+      maxHp: me.maxHp,
+      tamales: me.tamales,
+      scared: this.coop ? this.scared : me.scared,
+      buffs: { ...me.buffs },
+      levels: { ...me.levels },
       boss: boss ? { hp: boss.hp, max: boss.maxHp } : null,
       paused: this.state === 'paused',
+      team: this.coop
+        ? this.players.map((p) => ({
+            id: p.id,
+            name: p.name,
+            color: TEAM_COLORS[p.color],
+            hp: Math.max(0, p.hp),
+            maxHp: p.maxHp,
+            down: Math.ceil(p.down),
+            out: p.out,
+            picked: p.picked,
+            me: p === me,
+          }))
+        : null,
+      waiting: this.coop && this.state === 'upgrade' && me.picked,
+      downLeft: Math.ceil(me.down),
+      spectating: me.out,
     })
   }
 
-  private burst(x: number, y: number, colors: string[], n: number, speed: number) {
+  private burst(x: number, y: number, palette: number, n: number, speed: number) {
+    if (this.role === 'host' && this.fxQueue.length < MAX_FX_PER_SNAP) {
+      this.fxQueue.push(['b', Math.round(x), Math.round(y), palette, n, speed])
+    }
+    this.spawnParticles(x, y, palette, n, speed)
+  }
+
+  private spawnParticles(x: number, y: number, palette: number, n: number, speed: number) {
+    const colors = PALETTES[palette] ?? PALETTES[0]
     for (let i = 0; i < n; i++) {
       const a = this.rng.range(0, Math.PI * 2)
       const s = this.rng.range(speed * 0.3, speed)
@@ -876,10 +1346,14 @@ export class Game {
   }
 
   private say(x: number, y: number, text: string, color: string) {
+    if (this.role === 'host' && this.fxQueue.length < MAX_FX_PER_SNAP) {
+      this.fxQueue.push(['t', Math.round(x), Math.round(y), text, color])
+    }
     this.texts.push({ x, y, text, life: 0.9, color })
   }
 
   private showBanner(text: string) {
+    if (this.role === 'host') this.fxQueue.push(['n', text])
     this.bannerText = text
     this.banner = 2
   }
@@ -900,24 +1374,240 @@ export class Game {
     this.texts = this.texts.filter((t) => t.life > 0)
   }
 
+  private snapshot(): Snapshot {
+    const r = Math.round
+    const e: number[] = []
+    for (const en of this.enemies) {
+      const flags =
+        (en.flash > 0 ? 1 : 0) | (en.left ? 2 : 0) | (en.wet ? 4 : 0) | (en.def.behavior === 'hop' && en.t % 0.9 >= 0.5 ? 8 : 0)
+      const pct = en.def.behavior === 'boss' || en.def.behavior === 'tank' ? r((en.hp / en.maxHp) * 100) : 100
+      e.push(en.id, CAST.indexOf(en.def), r(en.x), r(en.y), flags, pct)
+    }
+    const s: number[] = []
+    for (const sh of this.shots) s.push(r(sh.x), r(sh.y), r(sh.vx), r(sh.vy))
+    const es: number[] = []
+    for (const sh of this.enemyShots) es.push(r(sh.x), r(sh.y), r(sh.vx), r(sh.vy))
+    const b: number[] = []
+    for (const bo of this.bombs) b.push(r(bo.x), r(bo.y))
+    const f: number[] = []
+    for (const fo of this.foods) f.push(FOODS.indexOf(fo.def), r(fo.x), r(fo.y), r(fo.life * 10))
+    const fx = this.fxQueue
+    this.fxQueue = []
+    return {
+      r: this.round,
+      c: this.roundsCleared,
+      tl: Math.round(this.timeLeft * 10) / 10,
+      st: this.state,
+      sc: this.scared,
+      p: this.players.map((p) => ({
+        id: p.id,
+        x: r(p.x),
+        y: r(p.y),
+        f: p.faceX < 0 ? -1 : 1,
+        m: p.moving ? 1 : 0,
+        hp: Math.round(p.hp * 10) / 10,
+        mh: p.maxHp,
+        iv: p.invuln > 0 ? 1 : 0,
+        dn: Math.ceil(p.down),
+        out: p.out ? 1 : 0,
+        rv: Math.round((p.revive / REVIVE_SECONDS) * 100) / 100,
+        pk: p.picked ? 1 : 0,
+        bf: [r(p.buffs.chifrijo * 10), r(p.buffs.pipa * 10), r(p.buffs.cafe * 10)],
+        lv: UPGRADE_IDS.map((id) => p.levels[id]),
+        sl: p.slashes.map((sl) => [Math.round(sl.angle * 100), sl.range, Math.round(sl.life * 100)]),
+        tm: p.tamales,
+        sc: p.scared,
+      })),
+      e,
+      s,
+      es,
+      b,
+      f,
+      fx,
+    }
+  }
+
+  private applySnapshot(d: Snapshot) {
+    if (d.r !== this.round && d.st === 'playing') {
+      this.cb.onRoundStart?.(d.r, d.r % 5 === 0)
+    }
+    this.round = d.r
+    this.roundsCleared = d.c
+    this.timeLeft = d.tl
+    this.scared = d.sc
+    if (d.st !== 'over') this.state = d.st
+
+    const ids = new Set(d.p.map((p) => p.id))
+    this.players = this.players.filter((p) => ids.has(p.id))
+    for (const ps of d.p) {
+      const p = this.players.find((q) => q.id === ps.id)
+      if (!p) continue
+      if (p === this.me) {
+        if (ps.hp < p.hp - 0.5) p.hurt = 0.25
+        if (p.down <= 0 && ps.dn > 0) p.moving = false
+      } else {
+        if (!p.seen) {
+          p.x = ps.x
+          p.y = ps.y
+          p.seen = true
+        }
+        p.tx = ps.x
+        p.ty = ps.y
+        p.faceX = ps.f
+        p.moving = ps.m === 1
+      }
+      p.hp = ps.hp
+      p.maxHp = ps.mh
+      p.invuln = ps.iv ? 0.2 : 0
+      p.down = ps.dn
+      p.out = ps.out === 1
+      p.revive = ps.rv * REVIVE_SECONDS
+      p.picked = ps.pk === 1
+      p.buffs = { chifrijo: ps.bf[0] / 10, pipa: ps.bf[1] / 10, cafe: ps.bf[2] / 10 }
+      UPGRADE_IDS.forEach((id, i) => (p.levels[id] = ps.lv[i]))
+      p.slashes = ps.sl.map(([a, range, life]) => ({ angle: a / 100, range, life: life / 100 }))
+      p.tamales = ps.tm
+      p.scared = ps.sc
+    }
+
+    const prev = new Map(this.enemies.map((en) => [en.id, en]))
+    const next: Enemy[] = []
+    for (let i = 0; i < d.e.length; i += 6) {
+      const [id, defIdx, x, y, flags, pct] = d.e.slice(i, i + 6)
+      const def = CAST[defIdx]
+      if (!def) continue
+      let en = prev.get(id)
+      if (en) {
+        en.fx = en.x
+        en.fy = en.y
+        en.lerp = 0
+      } else {
+        en = {
+          id,
+          def,
+          sprite: this.sp[def.id],
+          x,
+          y,
+          fx: x,
+          fy: y,
+          tx: x,
+          ty: y,
+          lerp: 1,
+          hp: pct,
+          maxHp: 100,
+          speed: 0,
+          damage: 0,
+          flash: 0,
+          touchCd: 0,
+          t: 0,
+          cd: 0,
+          mode: 'move',
+          dx: 0,
+          dy: 0,
+          phase: 0,
+          left: false,
+          wet: false,
+          lastHit: null,
+        }
+      }
+      en.tx = x
+      en.ty = y
+      en.hp = pct
+      en.flash = flags & 1 ? 0.1 : 0
+      en.left = (flags & 2) !== 0
+      en.wet = (flags & 4) !== 0
+      en.t = flags & 8 ? 0.6 : 0
+      next.push(en)
+    }
+    this.enemies = next
+
+    const shots = (flat: number[]) => {
+      const out: { x: number; y: number; vx: number; vy: number }[] = []
+      for (let i = 0; i < flat.length; i += 4) out.push({ x: flat[i], y: flat[i + 1], vx: flat[i + 2], vy: flat[i + 3] })
+      return out
+    }
+    this.shots = shots(d.s).map((s) => ({ ...s, dmg: 0, pierce: 0, life: 1, hit: new Set(), owner: null }))
+    this.enemyShots = shots(d.es).map((s) => ({ ...s, dmg: 0, life: 1 }))
+    this.bombs = []
+    for (let i = 0; i < d.b.length; i += 2) this.bombs.push({ x: d.b[i], y: d.b[i + 1], fuse: 1, radius: 0, dmg: 0, owner: null })
+    this.foods = []
+    for (let i = 0; i < d.f.length; i += 4) {
+      const def = FOODS[d.f[i]]
+      if (def) this.foods.push({ def, x: d.f[i + 1], y: d.f[i + 2], life: d.f[i + 3] / 10 })
+    }
+
+    for (const ev of d.fx) {
+      if (ev[0] === 'b') this.spawnParticles(ev[1], ev[2], ev[3], ev[4], ev[5])
+      else if (ev[0] === 't') this.texts.push({ x: ev[1], y: ev[2], text: ev[3], life: 0.9, color: ev[4] })
+      else this.showBanner(ev[1])
+    }
+    this.emitHud()
+  }
+
+  private clientUpdate(dt: number) {
+    this.banner = Math.max(0, this.banner - dt)
+    const me = this.me
+    me.hurt = Math.max(0, me.hurt - dt)
+    if (this.state === 'playing') {
+      this.timeLeft = Math.max(0, this.timeLeft - dt)
+      this.moveSelf(dt)
+      this.inputTimer -= dt
+      if (this.inputTimer <= 0) {
+        this.inputTimer = INPUT_DT
+        this.cb.onNet?.({
+          k: 'in',
+          x: Math.round(me.x * 10) / 10,
+          y: Math.round(me.y * 10) / 10,
+          fx: Math.round(me.faceX * 100) / 100,
+          fy: Math.round(me.faceY * 100) / 100,
+          mv: me.moving ? 1 : 0,
+        })
+      }
+    }
+    for (const e of this.enemies) {
+      e.lerp = Math.min(1, e.lerp + dt / SNAP_DT)
+      e.x = e.fx + (e.tx - e.fx) * e.lerp
+      e.y = e.fy + (e.ty - e.fy) * e.lerp
+    }
+    for (const p of this.players) {
+      p.slashes = p.slashes.filter((s) => (s.life -= dt) > 0)
+      if (p === this.me) continue
+      const k = Math.min(1, dt * 12)
+      p.x += (p.tx - p.x) * k
+      p.y += (p.ty - p.y) * k
+    }
+    for (const s of this.shots) {
+      s.x += s.vx * dt
+      s.y += s.vy * dt
+    }
+    for (const s of this.enemyShots) {
+      s.x += s.vx * dt
+      s.y += s.vy * dt
+    }
+    this.updateFx(dt)
+  }
+
   private draw() {
     const ctx = this.ctx
-    const camX = Math.round(this.px - VIEW_W / 2)
-    const camY = Math.round(this.py - VIEW_H / 2)
+    const me = this.me
+    const focus = me.out ? (this.living()[0] ?? me) : me
+    const camX = Math.round(focus.x - VIEW_W / 2)
+    const camY = Math.round(focus.y - VIEW_H / 2)
     const sx = (x: number) => x - camX
     const sy = (y: number) => y - camY
     const now = performance.now() / 1000
 
     this.world.draw(ctx, camX, camY, VIEW_W, VIEW_H)
 
-    if (this.levels.chile > 0) {
-      const r = this.chileRadius
+    for (const p of this.players) {
+      if (p.levels.chile <= 0 || !this.alive(p)) continue
+      const r = chileRadius(p)
       ctx.fillStyle = 'rgba(216, 56, 44, 0.16)'
-      pixelCircle(ctx, sx(this.px), sy(this.py), r)
+      pixelCircle(ctx, sx(p.x), sy(p.y), r)
       ctx.fillStyle = 'rgba(244, 120, 40, 0.55)'
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2 + now
-        ctx.fillRect(Math.round(sx(this.px) + Math.cos(a) * r), Math.round(sy(this.py) + Math.sin(a) * r), 2, 2)
+        ctx.fillRect(Math.round(sx(p.x) + Math.cos(a) * r), Math.round(sy(p.y) + Math.sin(a) * r), 2, 2)
       }
     }
 
@@ -956,38 +1646,30 @@ export class Game {
         }
       },
     }))
-    drawables.push({
-      y: this.py,
-      fn: () => {
-        if (this.invuln > 0 && Math.floor(now * 30) % 2 === 0) return
-        const bob = this.moving ? Math.round(Math.sin(now * 14)) : 0
-        shadow(ctx, sx(this.px), sy(this.py) + 8, 5)
-        drawSprite(ctx, this.sp.player, sx(this.px), sy(this.py) + bob, { flip: this.faceX < 0 })
-        if (this.world.isWater(this.px, this.py)) wade(ctx, sx(this.px), sy(this.py) + 8, 14, now)
-        if (this.levels.machete > 0 && this.slashes.length === 0) {
-          const side = this.faceX < 0 ? -1 : 1
-          drawHeld(ctx, this.sp.machete, sx(this.px) + side * 5, sy(this.py) + 2 + bob, side > 0 ? 1.15 : Math.PI - 1.15)
-        }
-      },
-    })
+    for (const p of this.players) {
+      if (p.out) continue
+      drawables.push({ y: p.y, fn: () => this.drawPlayer(p, sx(p.x), sy(p.y), now) })
+    }
     drawables.sort((a, b) => a.y - b.y).forEach((d) => d.fn())
 
-    for (const s of this.slashes) {
-      const alpha = s.life / 0.16
-      ctx.fillStyle = `rgba(255,255,255,${alpha})`
-      for (let a = -1; a <= 1; a += 0.12) {
-        const ang = s.angle + a
-        for (const k of [0.7, 0.85, 1]) {
-          ctx.fillRect(
-            Math.round(sx(this.px) + Math.cos(ang) * s.range * k),
-            Math.round(sy(this.py) + Math.sin(ang) * s.range * k),
-            k === 1 ? 2 : 1,
-            k === 1 ? 2 : 1,
-          )
+    for (const p of this.players) {
+      for (const s of p.slashes) {
+        const alpha = Math.max(0, s.life / 0.16)
+        ctx.fillStyle = `rgba(255,255,255,${alpha})`
+        for (let a = -1; a <= 1; a += 0.12) {
+          const ang = s.angle + a
+          for (const k of [0.7, 0.85, 1]) {
+            ctx.fillRect(
+              Math.round(sx(p.x) + Math.cos(ang) * s.range * k),
+              Math.round(sy(p.y) + Math.sin(ang) * s.range * k),
+              k === 1 ? 2 : 1,
+              k === 1 ? 2 : 1,
+            )
+          }
         }
+        const swing = s.angle - 1 + 2 * (1 - s.life / 0.16)
+        drawHeld(ctx, this.sp.machete, sx(p.x) + Math.cos(swing) * 3, sy(p.y) + 2 + Math.sin(swing) * 3, swing)
       }
-      const swing = s.angle - 1 + 2 * (1 - s.life / 0.16)
-      drawHeld(ctx, this.sp.machete, sx(this.px) + Math.cos(swing) * 3, sy(this.py) + 2 + Math.sin(swing) * 3, swing)
     }
 
     for (const s of this.shots) drawSprite(ctx, this.sp.jocote, sx(s.x), sy(s.y))
@@ -1011,6 +1693,8 @@ export class Game {
     }
     ctx.globalAlpha = 1
 
+    if (this.coop) this.drawTeamMarkers(sx, sy)
+
     if (this.round >= 8) {
       const k = Math.min(0.42, (this.round - 7) * 0.025)
       ctx.fillStyle = this.round >= 18 ? `rgba(10, 12, 48, ${k})` : `rgba(120, 40, 20, ${k * 0.6})`
@@ -1025,8 +1709,8 @@ export class Game {
       }
     }
 
-    if (this.hurt > 0) {
-      ctx.fillStyle = `rgba(216, 56, 44, ${this.hurt})`
+    if (me.hurt > 0) {
+      ctx.fillStyle = `rgba(216, 56, 44, ${me.hurt})`
       ctx.fillRect(0, 0, VIEW_W, 3)
       ctx.fillRect(0, VIEW_H - 3, VIEW_W, 3)
       ctx.fillRect(0, 0, 3, VIEW_H)
@@ -1041,6 +1725,12 @@ export class Game {
       ctx.fillStyle = '#f4c83a'
       ctx.fillText(this.bannerText, VIEW_W / 2, 70)
       ctx.globalAlpha = 1
+    }
+
+    if (this.coop) {
+      if (me.down > 0) this.caption(`¡CAÍSTE! Un compañero te reanima · ${Math.ceil(me.down)}s`, '#ff8a7a')
+      else if (me.out) this.caption('Espectando · volvés en la próxima ronda', '#d9dde0')
+      else if (this.state === 'upgrade' && me.picked) this.caption('Esperando a que el equipo elija mejora…', '#f4c83a')
     }
 
     if (this.joy) {
@@ -1068,6 +1758,73 @@ export class Game {
       ctx.fillText('P o Esc para seguir', VIEW_W / 2, VIEW_H / 2 + 18)
     }
   }
+
+  private drawPlayer(p: Player, x: number, y: number, now: number) {
+    const ctx = this.ctx
+    if (p.down > 0) {
+      shadow(ctx, x, y + 8, 6)
+      drawSprite(ctx, p.sprite, x, y + 4, { flip: p.faceX < 0, alpha: 0.55 })
+      const pct = p.revive / REVIVE_SECONDS
+      ctx.fillStyle = '#14110f'
+      ctx.fillRect(Math.round(x - 10), Math.round(y - 16), 20, 4)
+      ctx.fillStyle = '#7de36f'
+      ctx.fillRect(Math.round(x - 9), Math.round(y - 15), Math.round(18 * pct), 2)
+      if (Math.floor(now * 3) % 2 === 0) {
+        ctx.font = FONT
+        ctx.textAlign = 'center'
+        ctx.fillStyle = '#14110f'
+        ctx.fillText('AYUDA', Math.round(x) + 1, Math.round(y - 20) + 1)
+        ctx.fillStyle = '#ff8a7a'
+        ctx.fillText('AYUDA', Math.round(x), Math.round(y - 20))
+      }
+      return
+    }
+    if (p.invuln > 0 && Math.floor(now * 30) % 2 === 0) return
+    const bob = p.moving ? Math.round(Math.sin(now * 14)) : 0
+    shadow(ctx, x, y + 8, 5)
+    drawSprite(ctx, p.sprite, x, y + bob, { flip: p.faceX < 0 })
+    if (this.world.isWater(p.x, p.y)) wade(ctx, x, y + 8, 14, now)
+    if (p.levels.machete > 0 && p.slashes.length === 0) {
+      const side = p.faceX < 0 ? -1 : 1
+      drawHeld(ctx, this.sp.machete, x + side * 5, y + 2 + bob, side > 0 ? 1.15 : Math.PI - 1.15)
+    }
+    if (this.coop && p !== this.me) {
+      ctx.fillStyle = '#14110f'
+      ctx.fillRect(Math.round(x - 3), Math.round(y - 15), 7, 4)
+      ctx.fillStyle = TEAM_COLORS[p.color]
+      ctx.fillRect(Math.round(x - 2), Math.round(y - 14), 5, 2)
+    }
+  }
+
+  private drawTeamMarkers(sx: (x: number) => number, sy: (y: number) => number) {
+    const ctx = this.ctx
+    for (const p of this.players) {
+      if (p === this.me || p.out) continue
+      const x = sx(p.x)
+      const y = sy(p.y)
+      if (x >= 0 && x < VIEW_W && y >= 0 && y < VIEW_H) continue
+      const cx = clamp(x, 6, VIEW_W - 7)
+      const cy = clamp(y, 6, VIEW_H - 7)
+      ctx.fillStyle = '#14110f'
+      ctx.fillRect(Math.round(cx - 4), Math.round(cy - 4), 9, 9)
+      ctx.fillStyle = p.down > 0 ? (Math.floor(performance.now() / 250) % 2 ? '#ffffff' : TEAM_COLORS[p.color]) : TEAM_COLORS[p.color]
+      ctx.fillRect(Math.round(cx - 3), Math.round(cy - 3), 7, 7)
+    }
+  }
+
+  private caption(text: string, color: string) {
+    const ctx = this.ctx
+    ctx.font = FONT
+    ctx.textAlign = 'center'
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'
+    ctx.fillRect(0, VIEW_H - 26, VIEW_W, 16)
+    ctx.fillStyle = color
+    ctx.fillText(text, VIEW_W / 2, VIEW_H - 15)
+  }
+}
+
+function chileRadius(p: Player) {
+  return 20 + 7 * p.levels.chile
 }
 
 function clamp(v: number, min: number, max: number) {

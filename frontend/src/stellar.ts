@@ -73,6 +73,26 @@ export interface GlobalStats {
   total_paid_out: number
 }
 
+export interface CoopEntry {
+  host: string
+  mates: string[]
+  rounds: number
+  scared: number
+  ledger: number
+}
+
+export interface CoopRun {
+  mates: string[]
+  size: number
+  difficulty: number
+  started_at: number
+}
+
+export interface CoopStats {
+  runs: number
+  finished: number
+}
+
 export interface Config {
   admin: string
   token: string
@@ -94,6 +114,9 @@ const CONTRACT_ERRORS: Record<number, string> = {
   4: 'Demasiados tamales: cuenta máximo uno por ronda y 10 en total.',
   5: '⏳ La red todavía no registra tiempo suficiente para esas rondas. Esperá unos segundos.',
   6: 'Monto inválido.',
+  7: 'No hay partida cooperativa abierta (expiró o ya se registró).',
+  8: 'Equipo inválido: de 2 a 4 jugadores, sin repetidos.',
+  9: 'Dificultad inválida.',
 }
 
 export class GameError extends Error {
@@ -368,3 +391,24 @@ export const claim = (
   tamales: number,
   onStatus?: (s: string) => void,
 ) => invoke<ClaimResult>(player, 'claim', [addr(player), u32(rounds), u32(tamales)], onStatus)
+
+export const getCoopBoard = (size: number, difficulty: number) =>
+  read<CoopEntry[]>('coop_board', u32(size), u32(difficulty))
+export const getCoopStats = () => read<CoopStats>('coop_stats')
+
+export const coopStart = (
+  host: string,
+  mates: string[],
+  size: number,
+  difficulty: number,
+  onStatus?: (s: string) => void,
+) =>
+  invoke<CoopRun>(
+    host,
+    'coop_start',
+    [addr(host), xdr.ScVal.scvVec(mates.map(addr)), u32(size), u32(difficulty)],
+    onStatus,
+  )
+
+export const coopFinish = (host: string, rounds: number, scared: number, onStatus?: (s: string) => void) =>
+  invoke<number>(host, 'coop_finish', [addr(host), u32(rounds), u32(scared)], onStatus)

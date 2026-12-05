@@ -48,6 +48,7 @@ interface Props {
   onResume: () => void
   onCloseExpedition: () => void
   onPractice: () => void
+  onCoop: () => void
 }
 
 export function Lobby(p: Props) {
@@ -112,6 +113,17 @@ export function Lobby(p: Props) {
                 <small>Gratis, sin wallet</small>
               </span>
               <span className="tag">GRATIS</span>
+            </button>
+            <button className="mode mode--coop" onClick={p.onCoop}>
+              <span className="duo">
+                <SpriteIcon name="player" scale={2} />
+                <SpriteIcon name="player" scale={2} />
+              </span>
+              <span className="mode__text">
+                <b>Cooperativo</b>
+                <small>2-4 jugadores · gratis</small>
+              </span>
+              <span className="tag">BETA</span>
             </button>
             <div className="mode mode--blue mode--static">
               <SpriteIcon name="tamal" scale={3} />

@@ -41,7 +41,12 @@ fn setup() -> T {
 
     mint.mint(&admin, &POOL);
     game.fund(&admin, &POOL);
-    T { env, game, xlm, mint }
+    T {
+        env,
+        game,
+        xlm,
+        mint,
+    }
 }
 
 fn player(t: &T) -> Address {
@@ -165,9 +170,15 @@ fn rejects_impossible_rounds_and_tamales() {
     let p = player(&t);
     t.game.enter(&p);
     advance(&t, 500);
-    assert_eq!(t.game.try_claim(&p, &(MAX_ROUNDS + 1), &0), Err(Ok(Error::InvalidRounds)));
+    assert_eq!(
+        t.game.try_claim(&p, &(MAX_ROUNDS + 1), &0),
+        Err(Ok(Error::InvalidRounds))
+    );
     assert_eq!(t.game.try_claim(&p, &5, &6), Err(Ok(Error::InvalidTamales)));
-    assert_eq!(t.game.try_claim(&p, &20, &11), Err(Ok(Error::InvalidTamales)));
+    assert_eq!(
+        t.game.try_claim(&p, &20, &11),
+        Err(Ok(Error::InvalidTamales))
+    );
 }
 
 #[test]
@@ -184,7 +195,8 @@ fn payout_is_capped_to_half_the_pool() {
     let p = Address::generate(&env);
     mint.mint(&p, &FEE);
     game.enter(&p); // pozo = 1 XLM
-    env.ledger().with_mut(|l| l.sequence_number += 30 * MIN_LEDGERS_PER_ROUND);
+    env.ledger()
+        .with_mut(|l| l.sequence_number += 30 * MIN_LEDGERS_PER_ROUND);
     let res = game.claim(&p, &30, &10);
     assert!(res.capped);
     assert_eq!(res.reward, FEE / 2);
@@ -223,7 +235,10 @@ fn leaderboard_sorted_unique_and_capped() {
 fn preview_matches_formula() {
     let t = setup();
     assert_eq!(t.game.preview(&10, &0), FEE * 11_200 / 10_000);
-    assert_eq!(t.game.preview(&99, &99), FEE * multiplier_bps(30, 10) as i128 / 10_000);
+    assert_eq!(
+        t.game.preview(&99, &99),
+        FEE * multiplier_bps(30, 10) as i128 / 10_000
+    );
 }
 
 #[test]
@@ -244,7 +259,10 @@ fn expedition_lives_in_temporary_storage_for_one_hour() {
     let p = player(&t);
     t.game.enter(&p);
     let ttl = t.env.as_contract(&t.game.address, || {
-        t.env.storage().temporary().get_ttl(&DataKey::Expedition(p.clone()))
+        t.env
+            .storage()
+            .temporary()
+            .get_ttl(&DataKey::Expedition(p.clone()))
     });
     assert_eq!(ttl, EXPEDITION_TTL);
 }
@@ -283,7 +301,10 @@ fn player_ttl_only_extends_below_threshold() {
     let p = player(&t);
     let ttl = || {
         t.env.as_contract(&t.game.address, || {
-            t.env.storage().persistent().get_ttl(&DataKey::Player(p.clone()))
+            t.env
+                .storage()
+                .persistent()
+                .get_ttl(&DataKey::Player(p.clone()))
         })
     };
     t.game.enter(&p);
@@ -293,7 +314,11 @@ fn player_ttl_only_extends_below_threshold() {
     advance(&t, 20 * DAY_IN_LEDGERS);
     t.game.enter(&p);
     t.game.claim(&p, &0, &0);
-    assert_eq!(ttl(), PLAYER_BUMP - 20 * DAY_IN_LEDGERS, "40 días > umbral: no se paga extensión");
+    assert_eq!(
+        ttl(),
+        PLAYER_BUMP - 20 * DAY_IN_LEDGERS,
+        "40 días > umbral: no se paga extensión"
+    );
 
     advance(&t, 20 * DAY_IN_LEDGERS);
     t.game.enter(&p);
@@ -312,7 +337,10 @@ fn entering_keeps_leaderboard_and_instance_alive() {
             t.env.storage().persistent().get_ttl(&DataKey::Leaderboard)
         })
     };
-    let instance_ttl = || t.env.as_contract(&t.game.address, || t.env.storage().instance().get_ttl());
+    let instance_ttl = || {
+        t.env
+            .as_contract(&t.game.address, || t.env.storage().instance().get_ttl())
+    };
 
     // Día 25: alguien entra. La instancia se renueva; la tabla (65 días) aún no.
     advance(&t, 25 * DAY_IN_LEDGERS);
@@ -326,4 +354,162 @@ fn entering_keeps_leaderboard_and_instance_alive() {
     t.game.enter(&player(&t));
     assert_eq!(board_ttl(), BOARD_BUMP);
     assert_eq!(t.game.leaderboard().len(), 1);
+}
+
+// ---------------------------------------------------------- cooperativo
+
+fn team(t: &T, n: usize) -> (Address, soroban_sdk::Vec<Address>) {
+    let host = Address::generate(&t.env);
+    let mut mates = soroban_sdk::Vec::new(&t.env);
+    for _ in 1..n {
+        mates.push_back(Address::generate(&t.env));
+    }
+    (host, mates)
+}
+
+#[test]
+fn coop_run_records_team_on_its_board() {
+    let t = setup();
+    let (host, mates) = team(&t, 3);
+    let run = t.game.coop_start(&host, &mates, &3, &1);
+    assert_eq!(run.size, 3);
+    assert!(t.game.get_coop_run(&host).is_some());
+
+    advance(&t, 60);
+    assert_eq!(t.game.coop_finish(&host, &8, &420), 1);
+    assert!(t.game.get_coop_run(&host).is_none());
+
+    let board = t.game.coop_board(&3, &1);
+    assert_eq!(board.len(), 1);
+    assert_eq!(board.get(0).unwrap().mates, mates);
+    assert_eq!(board.get(0).unwrap().rounds, 8);
+    assert!(t.game.coop_board(&2, &1).is_empty());
+    assert!(t.game.coop_board(&3, &0).is_empty());
+    assert_eq!(
+        t.game.coop_stats(),
+        CoopStats {
+            runs: 1,
+            finished: 1
+        }
+    );
+}
+
+#[test]
+fn coop_is_free() {
+    let t = setup();
+    let (host, mates) = team(&t, 2);
+    let pool = t.game.pool();
+    t.game.coop_start(&host, &mates, &2, &0);
+    advance(&t, 20);
+    t.game.coop_finish(&host, &3, &10);
+    assert_eq!(t.game.pool(), pool);
+    assert_eq!(t.xlm.balance(&host), 0);
+}
+
+#[test]
+fn coop_mates_without_wallet_still_count_in_size() {
+    let t = setup();
+    let (host, _) = team(&t, 1);
+    let none = soroban_sdk::Vec::new(&t.env);
+    t.game.coop_start(&host, &none, &4, &2);
+    advance(&t, 30);
+    assert_eq!(t.game.coop_finish(&host, &5, &1), 1);
+    assert_eq!(t.game.coop_board(&4, &2).len(), 1);
+}
+
+#[test]
+fn coop_rejects_bad_teams_and_difficulty() {
+    let t = setup();
+    let (host, mates) = team(&t, 3);
+    assert_eq!(
+        t.game.try_coop_start(&host, &mates, &1, &0),
+        Err(Ok(Error::InvalidTeam))
+    );
+    assert_eq!(
+        t.game.try_coop_start(&host, &mates, &5, &0),
+        Err(Ok(Error::InvalidTeam))
+    );
+    assert_eq!(
+        t.game.try_coop_start(&host, &mates, &2, &0),
+        Err(Ok(Error::InvalidTeam))
+    );
+    let mut dup = mates.clone();
+    dup.push_back(mates.get(0).unwrap());
+    assert_eq!(
+        t.game.try_coop_start(&host, &dup, &4, &0),
+        Err(Ok(Error::InvalidTeam))
+    );
+    let mut with_host = soroban_sdk::Vec::new(&t.env);
+    with_host.push_back(host.clone());
+    assert_eq!(
+        t.game.try_coop_start(&host, &with_host, &2, &0),
+        Err(Ok(Error::InvalidTeam))
+    );
+    assert_eq!(
+        t.game.try_coop_start(&host, &mates, &3, &3),
+        Err(Ok(Error::InvalidDifficulty))
+    );
+}
+
+#[test]
+fn coop_anti_cheat_and_missing_run() {
+    let t = setup();
+    let (host, mates) = team(&t, 2);
+    assert_eq!(
+        t.game.try_coop_finish(&host, &3, &0),
+        Err(Ok(Error::NoCoopRun))
+    );
+    t.game.coop_start(&host, &mates, &2, &0);
+    advance(&t, 10);
+    assert_eq!(
+        t.game.try_coop_finish(&host, &3, &0),
+        Err(Ok(Error::TooFast))
+    );
+    assert_eq!(
+        t.game.try_coop_finish(&host, &31, &0),
+        Err(Ok(Error::InvalidRounds))
+    );
+    assert_eq!(t.game.coop_finish(&host, &2, &0), 1);
+}
+
+#[test]
+fn coop_board_sorted_unique_and_capped() {
+    let t = setup();
+    let (host, mates) = team(&t, 2);
+    t.game.coop_start(&host, &mates, &2, &0);
+    advance(&t, 200);
+    t.game.coop_finish(&host, &10, &100);
+    t.game.coop_start(&host, &mates, &2, &0);
+    advance(&t, 200);
+    assert_eq!(t.game.coop_finish(&host, &6, &999), 0);
+    assert_eq!(t.game.coop_board(&2, &0).len(), 1);
+
+    for i in 0..12u32 {
+        let (h, m) = team(&t, 2);
+        t.game.coop_start(&h, &m, &2, &0);
+        advance(&t, 200);
+        t.game.coop_finish(&h, &(i % 10 + 1), &i);
+    }
+    let board = t.game.coop_board(&2, &0);
+    assert_eq!(board.len(), 10);
+    assert_eq!(board.get(0).unwrap().host, host);
+    for i in 1..board.len() {
+        let (a, b) = (board.get(i - 1).unwrap(), board.get(i).unwrap());
+        assert!(a.rounds > b.rounds || (a.rounds == b.rounds && a.scared >= b.scared));
+    }
+}
+
+#[test]
+fn coop_run_lives_one_hour_in_temporary_storage() {
+    let t = setup();
+    let (host, mates) = team(&t, 2);
+    t.game.coop_start(&host, &mates, &2, &0);
+    t.env.as_contract(&t.game.address, || {
+        let ttl = t
+            .env
+            .storage()
+            .temporary()
+            .get_ttl(&DataKey::CoopRun(host.clone()));
+        assert_eq!(ttl, EXPEDITION_TTL);
+    });
 }

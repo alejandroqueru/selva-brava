@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address};
+use soroban_sdk::{contracttype, Address, Vec};
 
 #[contracttype]
 #[derive(Clone)]
@@ -13,6 +13,12 @@ pub enum DataKey {
     Player(Address),
     /// Persistent: tabla de las personas más bravas (top 10).
     Leaderboard,
+    /// Temporary: partida cooperativa en curso, por anfitrión.
+    CoopRun(Address),
+    /// Persistent: tabla cooperativa por tamaño de equipo y dificultad.
+    CoopBoard(u32, u32),
+    /// Instance: contadores del modo cooperativo.
+    CoopStats,
 }
 
 #[contracttype]
@@ -67,6 +73,39 @@ pub struct GlobalStats {
     pub total_rounds: u32,
     pub total_collected: i128,
     pub total_paid_out: i128,
+}
+
+/// Partida cooperativa en curso. La abre el anfitrión y vive en storage
+/// temporal con el mismo plazo que una expedición.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoopRun {
+    /// Compañeros con wallet (el anfitrión no va acá).
+    pub mates: Vec<Address>,
+    /// Jugadores en la partida, con o sin wallet (2 a 4).
+    pub size: u32,
+    /// 0 normal, 1 difícil, 2 pesadilla.
+    pub difficulty: u32,
+    pub started_at: u32,
+}
+
+/// Un equipo en la tabla cooperativa.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoopEntry {
+    pub host: Address,
+    pub mates: Vec<Address>,
+    pub rounds: u32,
+    /// Animales espantados entre todo el equipo (desempate).
+    pub scared: u32,
+    pub ledger: u32,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CoopStats {
+    pub runs: u32,
+    pub finished: u32,
 }
 
 /// Resultado de cobrar una expedición.

@@ -6,10 +6,16 @@
 //! | Expedition        | temporary  | 720 ledgers (~1 h), fijo    | Plazo para jugar y cobrar; si expira, la entrada queda en el pozo |
 //! | Player            | persistent | 60 días, renovado al jugar  | Historial valioso, pero sin renta eterna para inactivos |
 //! | Leaderboard       | persistent | 90 días, renovado al entrar | Dato compartido más importante |
+//! | CoopRun           | temporary  | 720 ledgers (~1 h), fijo    | Plazo para terminar la partida cooperativa |
+//! | CoopBoard         | persistent | 90 días, renovado al usarla | Tablas cooperativas por equipo y dificultad |
+//! | CoopStats         | instance   | igual que Config            | Contadores pequeños |
 
 use soroban_sdk::{Address, Env, Vec};
 
-use crate::types::{BraveEntry, Config, DataKey, Expedition, GlobalStats, PlayerStats};
+use crate::types::{
+    BraveEntry, Config, CoopEntry, CoopRun, CoopStats, DataKey, Expedition, GlobalStats,
+    PlayerStats,
+};
 
 pub const DAY_IN_LEDGERS: u32 = 17_280;
 
@@ -111,4 +117,50 @@ pub fn touch_board(env: &Env) {
     if storage.has(&DataKey::Leaderboard) {
         storage.extend_ttl(&DataKey::Leaderboard, BOARD_THRESHOLD, BOARD_BUMP);
     }
+}
+
+// ------------------------------------------------------------ cooperativo
+
+pub fn get_coop_run(env: &Env, host: &Address) -> Option<CoopRun> {
+    env.storage()
+        .temporary()
+        .get(&DataKey::CoopRun(host.clone()))
+}
+
+pub fn set_coop_run(env: &Env, host: &Address, run: &CoopRun) {
+    let key = DataKey::CoopRun(host.clone());
+    let storage = env.storage().temporary();
+    storage.set(&key, run);
+    storage.extend_ttl(&key, EXPEDITION_TTL, EXPEDITION_TTL);
+}
+
+pub fn remove_coop_run(env: &Env, host: &Address) {
+    env.storage()
+        .temporary()
+        .remove(&DataKey::CoopRun(host.clone()));
+}
+
+pub fn get_coop_board(env: &Env, size: u32, difficulty: u32) -> Vec<CoopEntry> {
+    env.storage()
+        .persistent()
+        .get(&DataKey::CoopBoard(size, difficulty))
+        .unwrap_or_else(|| Vec::new(env))
+}
+
+pub fn set_coop_board(env: &Env, size: u32, difficulty: u32, board: &Vec<CoopEntry>) {
+    let key = DataKey::CoopBoard(size, difficulty);
+    let storage = env.storage().persistent();
+    storage.set(&key, board);
+    storage.extend_ttl(&key, BOARD_THRESHOLD, BOARD_BUMP);
+}
+
+pub fn get_coop_stats(env: &Env) -> CoopStats {
+    env.storage()
+        .instance()
+        .get(&DataKey::CoopStats)
+        .unwrap_or_default()
+}
+
+pub fn set_coop_stats(env: &Env, stats: &CoopStats) {
+    env.storage().instance().set(&DataKey::CoopStats, stats);
 }

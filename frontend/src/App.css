@@ -696,6 +696,20 @@
   background: linear-gradient(180deg, #4cbf4a, #2a7d2c);
 }
 
+.mode--coop {
+  background: linear-gradient(180deg, #9a5cd1, #63358f);
+}
+
+.duo {
+  display: flex;
+  align-items: flex-end;
+}
+
+.duo canvas + canvas {
+  margin-left: -6px;
+  filter: hue-rotate(200deg);
+}
+
 .mode--blue {
   background: linear-gradient(180deg, #3c8fd6, #235c9a);
 }

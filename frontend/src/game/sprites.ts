@@ -384,7 +384,7 @@ export interface Sprite {
   h: number
 }
 
-function render(rows: string[], flash: boolean): HTMLCanvasElement {
+function render(rows: string[], flash: boolean, swap: Record<string, string> = {}): HTMLCanvasElement {
   const h = rows.length
   const w = Math.max(...rows.map((r) => r.length))
   const c = document.createElement('canvas')
@@ -393,7 +393,7 @@ function render(rows: string[], flash: boolean): HTMLCanvasElement {
   const ctx = c.getContext('2d')!
   rows.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
-      const color = PALETTE[row[x]]
+      const color = swap[row[x]] ?? PALETTE[row[x]]
       if (!color) continue
       ctx.fillStyle = flash ? '#ffffff' : color
       ctx.fillRect(x, y, 1, 1)
@@ -432,4 +432,17 @@ export function drawSprite(
   if (opts.flip) ctx.scale(-1, 1)
   ctx.drawImage(img, Math.round(-w / 2), Math.round(-h / 2), w, h)
   ctx.restore()
+}
+
+export const TEAM_COLORS = ['#d8382c', '#2f8fd8', '#3fae3a', '#a15ad6']
+
+let teamCache: Sprite[] | null = null
+
+export function teamSprites(): Sprite[] {
+  if (teamCache) return teamCache
+  teamCache = TEAM_COLORS.map((color) => {
+    const img = render(ART.player, false, { r: color })
+    return { img, flash: render(ART.player, true), w: img.width, h: img.height }
+  })
+  return teamCache
 }

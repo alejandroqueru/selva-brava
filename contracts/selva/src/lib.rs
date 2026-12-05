@@ -13,6 +13,11 @@
 //!
 //! La expedición vive en storage temporal con un plazo de ~1 hora: si no
 //! cobrás a tiempo, la selva se queda con tu entrada.
+//!
+//! **Modo cooperativo** (gratis): el anfitrión abre la partida con
+//! `coop_start`, juegan juntos por P2P y al final `coop_finish` registra al
+//! equipo en la tabla de su tamaño (dúo, trío, escuadra) y dificultad, con
+//! la misma antitrampa por ledgers.
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
@@ -22,7 +27,10 @@ mod types;
 
 pub use errors::Error;
 pub use storage::{BOARD_SIZE, EXPEDITION_TTL};
-pub use types::{BraveEntry, ClaimResult, Config, Expedition, GlobalStats, PlayerStats};
+pub use types::{
+    BraveEntry, ClaimResult, Config, CoopEntry, CoopRun, CoopStats, Expedition, GlobalStats,
+    PlayerStats,
+};
 
 /// Rondas mínimas para cobrar algo.
 pub const MIN_ROUNDS_TO_WIN: u32 = 3;
@@ -36,6 +44,11 @@ pub const TAMAL_BONUS_BPS: u32 = 500;
 pub const MAX_TAMALES: u32 = 10;
 /// Ningún cobro puede llevarse más de la mitad del pozo.
 pub const MAX_POOL_SHARE_BPS: i128 = 5_000;
+/// Equipos cooperativos: de 2 a 4 jugadores.
+pub const MIN_TEAM: u32 = 2;
+pub const MAX_TEAM: u32 = 4;
+/// Dificultades cooperativas: normal, difícil y pesadilla.
+pub const DIFFICULTIES: u32 = 3;
 
 const BPS: i128 = 10_000;
 
@@ -101,7 +114,12 @@ impl Selva {
     }
 
     /// Cierra la expedición y paga según las rondas sobrevividas y los tamales.
-    pub fn claim(env: Env, player: Address, rounds: u32, tamales: u32) -> Result<ClaimResult, Error> {
+    pub fn claim(
+        env: Env,
+        player: Address,
+        rounds: u32,
+        tamales: u32,
+    ) -> Result<ClaimResult, Error> {
         player.require_auth();
         storage::extend_instance(&env);
 
@@ -176,6 +194,92 @@ impl Selva {
         let contract = env.current_contract_address();
         token.transfer(&from, &contract, &amount);
         Ok(token.balance(&contract))
+    }
+
+    // ------------------------------------------------------- cooperativo
+
+    /// Abre una partida cooperativa. Solo firma el anfitrión; `mates` son los
+    /// compañeros que tienen wallet y `size` cuenta a todos los jugadores.
+    /// Si el anfitrión tenía otra partida abierta, se reemplaza.
+    pub fn coop_start(
+        env: Env,
+        host: Address,
+        mates: Vec<Address>,
+        size: u32,
+        difficulty: u32,
+    ) -> Result<CoopRun, Error> {
+        host.require_auth();
+        storage::extend_instance(&env);
+
+        if !(MIN_TEAM..=MAX_TEAM).contains(&size) || mates.len() >= size {
+            return Err(Error::InvalidTeam);
+        }
+        for (i, m) in mates.iter().enumerate() {
+            if m == host || mates.iter().skip(i + 1).any(|o| o == m) {
+                return Err(Error::InvalidTeam);
+            }
+        }
+        if difficulty >= DIFFICULTIES {
+            return Err(Error::InvalidDifficulty);
+        }
+
+        let run = CoopRun {
+            mates,
+            size,
+            difficulty,
+            started_at: env.ledger().sequence(),
+        };
+        storage::set_coop_run(&env, &host, &run);
+
+        let mut stats = storage::get_coop_stats(&env);
+        stats.runs += 1;
+        storage::set_coop_stats(&env, &stats);
+        Ok(run)
+    }
+
+    /// Cierra la partida cooperativa y, si da la talla, mete al equipo en la
+    /// tabla. Devuelve el puesto (1 = primero) o 0 si no entró.
+    pub fn coop_finish(env: Env, host: Address, rounds: u32, scared: u32) -> Result<u32, Error> {
+        host.require_auth();
+        storage::extend_instance(&env);
+
+        let run = storage::get_coop_run(&env, &host).ok_or(Error::NoCoopRun)?;
+        if rounds > MAX_ROUNDS {
+            return Err(Error::InvalidRounds);
+        }
+        let now = env.ledger().sequence();
+        if rounds * MIN_LEDGERS_PER_ROUND > now - run.started_at {
+            return Err(Error::TooFast);
+        }
+        storage::remove_coop_run(&env, &host);
+
+        let mut stats = storage::get_coop_stats(&env);
+        stats.finished += 1;
+        storage::set_coop_stats(&env, &stats);
+
+        if rounds == 0 {
+            return Ok(0);
+        }
+        let entry = CoopEntry {
+            host,
+            mates: run.mates,
+            rounds,
+            scared,
+            ledger: now,
+        };
+        Ok(update_coop_board(&env, run.size, run.difficulty, entry))
+    }
+
+    pub fn coop_board(env: Env, size: u32, difficulty: u32) -> Vec<CoopEntry> {
+        storage::get_coop_board(&env, size, difficulty)
+    }
+
+    pub fn get_coop_run(env: Env, host: Address) -> Option<CoopRun> {
+        storage::get_coop_run(&env, &host)
+    }
+
+    pub fn coop_stats(env: Env) -> CoopStats {
+        storage::get_coop_stats(&env)
     }
 
     // ------------------------------------------------------------ lectura
@@ -306,6 +410,39 @@ fn update_board(env: &Env, player: &Address, rounds: u32, reward: i128) {
         board.pop_back();
     }
     storage::set_board(env, &board);
+}
+
+/// Top `BOARD_SIZE` equipos por rondas (desempate: más animales espantados).
+/// Un mismo anfitrión con los mismos compañeros ocupa un solo lugar.
+fn update_coop_board(env: &Env, size: u32, difficulty: u32, entry: CoopEntry) -> u32 {
+    let mut board = storage::get_coop_board(env, size, difficulty);
+    let better = |a: &CoopEntry, b: &CoopEntry| {
+        a.rounds > b.rounds || (a.rounds == b.rounds && a.scared > b.scared)
+    };
+
+    if let Some(i) = board
+        .iter()
+        .position(|e| e.host == entry.host && e.mates == entry.mates)
+    {
+        if !better(&entry, &board.get_unchecked(i as u32)) {
+            return 0;
+        }
+        board.remove(i as u32);
+    }
+    let pos = board
+        .iter()
+        .position(|e| better(&entry, &e))
+        .map(|p| p as u32)
+        .unwrap_or(board.len());
+    if pos >= BOARD_SIZE {
+        return 0;
+    }
+    board.insert(pos, entry);
+    while board.len() > BOARD_SIZE {
+        board.pop_back();
+    }
+    storage::set_coop_board(env, size, difficulty, &board);
+    pos + 1
 }
 
 #[cfg(test)]

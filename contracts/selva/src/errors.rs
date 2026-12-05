@@ -16,4 +16,10 @@ pub enum Error {
     TooFast = 5,
     /// Monto inválido.
     InvalidAmount = 6,
+    /// No hay partida cooperativa abierta para este anfitrión.
+    NoCoopRun = 7,
+    /// Equipo inválido: 2 a 4 jugadores, sin repetidos.
+    InvalidTeam = 8,
+    /// Dificultad inválida (0, 1 o 2).
+    InvalidDifficulty = 9,
 }
