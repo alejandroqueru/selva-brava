@@ -1025,3 +1025,34 @@
 .pot-box p {
   margin: 0;
 }
+
+/* --------------------------------------------- resultados de búsqueda */
+
+.results {
+  min-width: 0;
+}
+
+.results__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.results .search__title {
+  font-size: 1.1rem;
+}
+
+.results__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 15rem;
+  overflow-y: auto;
+}
+
+.results .busy {
+  font-size: 0.8rem;
+  line-height: 1.4;
+}

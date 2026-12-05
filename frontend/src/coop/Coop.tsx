@@ -305,27 +305,6 @@ export function Coop(p: Props) {
   }, [pot])
 
   useEffect(() => {
-    if (!searching || !room || !isHost || !settings || settings.phase !== 'lobby') return
-    if (count === 1) {
-      const rival = peers
-        .map((x) => x.room)
-        .find(
-          (r): r is RoomInfo =>
-            !!r &&
-            r.open &&
-            !r.stake &&
-            r.code < room.code &&
-            r.max === settings.max &&
-            r.difficulty === settings.difficulty,
-        )
-      if (rival) {
-        leaveRoom(true)
-        joinCode(rival.code, true)
-      }
-    }
-  })
-
-  useEffect(() => {
     if (!room || !isHost || !settings?.match || settings.phase !== 'lobby' || busy) {
       if (matchAt !== null) setMatchAt(null)
       return
@@ -384,26 +363,8 @@ export function Coop(p: Props) {
 
   function search() {
     setError(null)
+    setNotice(null)
     setSearching(true)
-    const found = peers
-      .map((x) => x.room)
-      .filter(
-        (r): r is RoomInfo =>
-          !!r &&
-          r.open &&
-          !r.stake &&
-          (filters.team === 0 || r.max === filters.team) &&
-          (filters.diff < 0 || r.difficulty === filters.diff),
-      )
-      .sort((a, b) => b.players - a.players)[0]
-    if (found) joinCode(found.code, true)
-    else
-      openRoom({
-        difficulty: (filters.diff < 0 ? 0 : filters.diff) as Difficulty,
-        open: true,
-        max: filters.team || MAX_PLAYERS,
-        match: true,
-      })
   }
 
   async function startGame() {
@@ -592,6 +553,26 @@ export function Coop(p: Props) {
   const publicRooms = peers
     .map((x) => x.room)
     .filter((r): r is RoomInfo => !!r && r.open && r.code !== room?.code)
+  const searchResults = publicRooms
+    .filter((r) => (filters.team === 0 || r.max === filters.team) && (filters.diff < 0 || r.difficulty === filters.diff))
+    .sort((a, b) => b.players - a.players)
+  const roomRow = (r: RoomInfo) => (
+    <div key={r.code} className="proom">
+      <span className="proom__who">
+        <b>Sala de {r.host}</b>
+        <small>
+          {TEAM_NAMES[r.max] ?? `${r.max} jugadores`} · {DIFFICULTY_NAMES[r.difficulty]}
+          {r.stake ? ` · 💰 ${fmtXlm((r.stake * entryFee) / STROOPS)} XLM` : ' · gratis'}
+        </small>
+      </span>
+      <span className="proom__seats">
+        {r.players}/{r.max}
+      </span>
+      <button className="mini-btn mini-btn--green" onClick={() => joinCode(r.code)}>
+        Entrar
+      </button>
+    </div>
+  )
   const freshInvites = invites.filter((i) => now - i.at < INVITE_TTL && i.code !== room?.code)
   const mine = useMemo(
     () => (p.address && board ? board.findIndex((e) => e.host === p.address || e.mates.includes(p.address!)) : -1),
@@ -804,16 +785,40 @@ export function Coop(p: Props) {
             />
           ) : (
             <section className="search">
-              <div className="search__left">
-                <h2 className="search__title">Buscar partida</h2>
-                <p>Te juntamos con otros jugadores que también buscan equipo.</p>
-                <button className="big-btn big-btn--red" onClick={search}>
-                  <SpriteIcon name="jaguar" scale={1} /> Buscar partida
-                </button>
-                <small>
-                  {searchingNow} {searchingNow === 1 ? 'jugador buscando' : 'jugadores buscando'} ahora · {peers.length + 1} en línea
-                </small>
-              </div>
+              {searching ? (
+                <div className="search__left results">
+                  <div className="results__head">
+                    <h2 className="search__title">Salas disponibles</h2>
+                    <button className="mini-btn" onClick={() => setSearching(false)}>
+                      ✕ Cancelar
+                    </button>
+                  </div>
+                  <small>
+                    {searchResults.length} {searchResults.length === 1 ? 'sala' : 'salas'} con estos filtros · se actualiza sola
+                  </small>
+                  <div className="results__list">
+                    {searchResults.length === 0 ? (
+                      <div className="busy">
+                        <span className="spinner" /> Buscando salas abiertas… Cuando alguien abra una que coincida, aparece acá. También
+                        podés crear la tuya en «Con amigos».
+                      </div>
+                    ) : (
+                      searchResults.map(roomRow)
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="search__left">
+                  <h2 className="search__title">Buscar partida</h2>
+                  <p>Mirá las salas abiertas de otros jugadores y unite a la que te guste.</p>
+                  <button className="big-btn big-btn--red" onClick={search}>
+                    <SpriteIcon name="jaguar" scale={1} /> Buscar partida
+                  </button>
+                  <small>
+                    {searchingNow} {searchingNow === 1 ? 'jugador buscando' : 'jugadores buscando'} ahora · {peers.length + 1} en línea
+                  </small>
+                </div>
+              )}
               <div className="search__filters">
                 <div className="filter">
                   <span>EQUIPO</span>
@@ -971,23 +976,7 @@ export function Coop(p: Props) {
               {publicRooms.length === 0 ? (
                 <p className="dim center">No hay salas abiertas ahora. Buscá partida y la tuya aparecerá acá para los demás.</p>
               ) : (
-                publicRooms.map((r) => (
-                  <div key={r.code} className="proom">
-                    <span className="proom__who">
-                      <b>Sala de {r.host}</b>
-                      <small>
-                        {TEAM_NAMES[r.max] ?? `${r.max} jugadores`} · {DIFFICULTY_NAMES[r.difficulty]}
-                        {r.stake ? ` · 💰 ${fmtXlm((r.stake * entryFee) / STROOPS)} XLM` : ' · gratis'}
-                      </small>
-                    </span>
-                    <span className="proom__seats">
-                      {r.players}/{r.max}
-                    </span>
-                    <button className="mini-btn mini-btn--green" onClick={() => joinCode(r.code)}>
-                      Entrar
-                    </button>
-                  </div>
-                ))
+                publicRooms.map(roomRow)
               )}
             </div>
           </section>

@@ -34,7 +34,7 @@ También hay un modo **🎮 Practicar gratis** sin wallet, para que cualquiera p
 Desde el inicio tocá **Cooperativo** y llegás a un hub con todo a mano:
 
 - **Con amigos:** **Crear sala** te da un código de 4 letras (y un enlace `?sala=CÓDIGO`) para compartir, o escribí el código de un amigo para **unirte**.
-- **Buscar partida:** elegí equipo (Dúo, Trío, Escuadra o cualquiera) y dificultad. El matchmaking te mete en la sala abierta que coincida con más gente o crea una nueva. Arranca sola cuando se llena o 20 s después de que entra el segundo jugador.
+- **Buscar partida:** elegí equipo (Dúo, Trío, Escuadra o cualquiera) y dificultad, y te aparecen las salas abiertas que coinciden, con su aporte (o gratis) y cuántos lugares quedan. La lista se actualiza sola y entrás a la que quieras. Buscar nunca crea una sala.
 - **Salas públicas:** la lista de salas abiertas de otros jugadores, para entrar con un toque.
 - **Invitaciones:** dentro de una sala ves quién está en línea y lo invitás. Las invitaciones que te llegan aparecen en su panel para aceptar o descartar.
 - **Clasificación cooperativa on-chain:** top 10 por tamaño de equipo y dificultad (Normal, Difícil, Pesadilla).
@@ -65,7 +65,7 @@ Entre más grande el equipo, más fácil: dúo x0.9, trío x0.85, escuadra x0.8.
 - **Red P2P sin servidor** con [Trystero](https://github.com/dmotz/trystero): WebRTC entre navegadores, con relays públicos de Nostr solo para encontrarse. GitHub Pages sigue siendo un sitio estático.
 - **El anfitrión manda:** simula la partida completa y manda fotos del estado 15 veces por segundo. Cada cliente mueve su personaje al toque (sin esperar la red), manda su posición 20 veces por segundo e interpola a los animales.
 - **On-chain:** en una sala gratis, si el anfitrión tiene wallet, al arrancar firma `coop_start` con las direcciones del equipo y al final `coop_finish` (solo la gloria en la tabla). Con fondo se usan `pot_*` y cada quien firma su propio aporte. Las dos usan la misma antitrampa por ledgers que en solitario.
-- **Matchmaking y salas públicas:** *Buscar partida* solo junta salas gratis; las salas con fondo se ven en la lista pública con su aporte.
+- **Búsqueda y salas públicas:** las salas públicas (gratis o con fondo) se anuncian por P2P; *Buscar partida* las filtra por equipo y dificultad.
 
 > Mantené la pestaña del juego visible: el navegador frena las pestañas en segundo plano. El modo cooperativo compensa con un reloj de respaldo, pero se juega mejor al frente.
 
