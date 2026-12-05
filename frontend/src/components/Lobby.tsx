@@ -121,9 +121,8 @@ export function Lobby(p: Props) {
               </span>
               <span className="mode__text">
                 <b>Cooperativo</b>
-                <small>2-4 jugadores · gratis</small>
+                <small>2-4 jugadores · gratis o con fondo</small>
               </span>
-              <span className="tag">BETA</span>
             </button>
             <div className="mode mode--blue mode--static">
               <SpriteIcon name="tamal" scale={3} />

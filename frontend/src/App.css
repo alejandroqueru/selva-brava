@@ -720,16 +720,23 @@
 }
 
 .mode--coop {
+  gap: 0.6rem;
   background: linear-gradient(180deg, #9a5cd1, #63358f);
+}
+
+/* "Cooperativo" en letra pixel es largo: un poco más chico para que quepa en la tarjeta */
+.mode--coop .mode__text b {
+  font-size: 0.72rem;
 }
 
 .duo {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-end;
 }
 
 .duo canvas + canvas {
-  margin-left: -6px;
+  margin-left: -12px;
   filter: hue-rotate(200deg);
 }
 

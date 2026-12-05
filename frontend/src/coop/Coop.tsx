@@ -630,7 +630,7 @@ export function Coop(p: Props) {
         </button>
         <div className="coop__title">
           <b>Cooperativo</b>
-          <small>Jugá con tus amigos · BETA</small>
+          <small>Jugá con tus amigos</small>
         </div>
         <label className="coop__name">
           <SpriteIcon name="player" scale={2} />
@@ -805,7 +805,6 @@ export function Coop(p: Props) {
           ) : (
             <section className="search">
               <div className="search__left">
-                <span className="search__beta">BETA</span>
                 <h2 className="search__title">Buscar partida</h2>
                 <p>Te juntamos con otros jugadores que también buscan equipo.</p>
                 <button className="big-btn big-btn--red" onClick={search}>
