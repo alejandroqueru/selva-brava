@@ -979,3 +979,49 @@
     display: none;
   }
 }
+
+/* ------------------------------------------------ fondo compartido */
+
+.fund {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  background: #00000040;
+  border: 3px solid #14110f;
+}
+
+.fund__title {
+  font-family: var(--pixel);
+  font-size: 0.6rem;
+  color: var(--gold);
+}
+
+.fund__hint {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: #f4e7c5;
+}
+
+.tag--paid {
+  background: #2f8a36;
+  color: #fff;
+}
+
+.pot-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+  padding: 0.7rem;
+  text-align: center;
+  background: #e0a52618;
+  border: 3px solid #e0a526;
+}
+
+.pot-box p {
+  margin: 0;
+}

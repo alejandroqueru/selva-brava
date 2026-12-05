@@ -41,3 +41,21 @@ export function rewardXlm(entryStroops: number, rounds: number, tamales: number)
 
 export const fmtXlm = (n: number) =>
   n.toLocaleString('es-CR', { maximumFractionDigits: n < 10 ? 2 : 1 })
+
+/** Bono por dificultad cooperativa: normal x1, difícil x1.5, pesadilla x2. */
+export const COOP_DIFFICULTY_BPS = [10_000, 15_000, 20_000]
+/** Ajuste por tamaño de equipo: dúo, trío, escuadra. */
+export const COOP_TEAM_BPS = [9_000, 8_500, 8_000]
+
+/** Igual que `coop_multiplier_bps` del contrato. */
+export function coopMultiplierBps(rounds: number, size: number, difficulty: number): number {
+  if (size < 2 || size > 4 || difficulty < 0 || difficulty > 2) return 0
+  const base = multiplierBps(rounds, 0)
+  return Math.floor((Math.floor((base * COOP_DIFFICULTY_BPS[difficulty]) / 10_000) * COOP_TEAM_BPS[size - 2]) / 10_000)
+}
+
+/** Primera ronda en la que cada quien recupera su aporte. */
+export function coopBreakEven(size: number, difficulty: number): number {
+  for (let r = MIN_ROUNDS_TO_WIN; r <= MAX_ROUNDS; r++) if (coopMultiplierBps(r, size, difficulty) >= 10_000) return r
+  return MAX_ROUNDS
+}

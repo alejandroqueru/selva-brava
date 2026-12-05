@@ -1,9 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import './coop.css'
-import { EXPLORER } from '../config'
+import { EXPLORER, STROOPS, coopBreakEven, coopMultiplierBps, fmtXlm } from '../config'
 import { randomSeed } from '../game/rng'
 import { TEAM_COLORS } from '../game/sprites'
-import { coopStart, getCoopBoard, getCoopStats, type CoopEntry, type CoopStats } from '../stellar'
+import {
+  coopStart,
+  getConfig,
+  getCoopBoard,
+  getCoopStats,
+  getPot,
+  potCancel,
+  potJoin,
+  potLeave,
+  potOpen,
+  type CoopEntry,
+  type CoopPot,
+  type CoopStats,
+} from '../stellar'
 import { SpriteIcon } from '../components/SpriteIcon'
 import { CoopGame } from './CoopGame'
 import {
@@ -11,6 +24,7 @@ import {
   LobbyNet,
   MAX_PLAYERS,
   RoomNet,
+  STAKE_STEPS,
   TEAM_NAMES,
   cleanCode,
   randomCode,
@@ -34,6 +48,8 @@ interface Props {
   onExit: () => void
   onConnect: () => void
   onPlaying: (playing: boolean) => void
+  /** Se movió plata de la wallet: refrescar el saldo. */
+  onWallet?: () => void
 }
 
 interface Playing {
@@ -42,6 +58,7 @@ interface Playing {
   difficulty: Difficulty
   hostId: string
   members: Record<string, Member>
+  pot: { host: string; stake: number } | null
 }
 
 function Pills<T extends string | number>({
@@ -104,6 +121,12 @@ export function Coop(p: Props) {
   const [board, setBoard] = useState<CoopEntry[] | null>(null)
   const [coopStats, setCoopStats] = useState<CoopStats | null>(null)
 
+  const [entryFee, setEntryFee] = useState(STROOPS)
+  const [pot, setPot] = useState<CoopPot | null>(null)
+  /** Fondo al que puse plata y que todavía no arranca (para poder recuperarla). */
+  const [paidPot, setPaidPot] = useState<string | null>(null)
+  const launchedPot = useRef(0)
+
   useEffect(() => {
     localStorage.setItem('selva:name', name)
   }, [name])
@@ -159,6 +182,9 @@ export function Coop(p: Props) {
     getCoopStats()
       .then(setCoopStats)
       .catch(() => {})
+    getConfig()
+      .then((c) => setEntryFee(c.entry_fee))
+      .catch(() => {})
   }, [])
 
   const members = room ? room.members() : {}
@@ -169,6 +195,8 @@ export function Coop(p: Props) {
   const extra = Object.keys(members).filter((id) => !order.includes(id))
   const seats = [...order, ...extra]
   const count = Object.keys(members).length
+  const potHost = hostId ? (members[hostId]?.address ?? null) : null
+  const stakeStroops = (settings?.stake ?? 0) * entryFee
 
   const myRoomInfo: RoomInfo | null =
     room && isHost && settings
@@ -179,6 +207,7 @@ export function Coop(p: Props) {
           max: settings.max,
           difficulty: settings.difficulty,
           open: settings.open && settings.phase === 'lobby' && count < settings.max,
+          stake: settings.stake,
         }
       : null
 
@@ -224,7 +253,7 @@ export function Coop(p: Props) {
     const kept = [selfId, ...settings.order.filter((id) => id !== selfId && ids.includes(id))]
     for (const id of ids) {
       if (kept.includes(id)) continue
-      if (settings.phase === 'playing') room.kick(id, 'Esa partida ya empezó.')
+      if (settings.phase !== 'lobby') room.kick(id, 'Esa partida ya empezó.')
       else if (kept.length >= settings.max) room.kick(id, 'Esa sala ya está llena.')
       else kept.push(id)
     }
@@ -236,9 +265,44 @@ export function Coop(p: Props) {
     if (settings.phase !== 'playing' || !settings.order.includes(selfId) || !hostId) return
     setSearching(false)
     setMatchAt(null)
-    setPlaying({ seed: settings.seed, order: settings.order, difficulty: settings.difficulty, hostId, members })
+    setPlaying({
+      seed: settings.seed,
+      order: settings.order,
+      difficulty: settings.difficulty,
+      hostId,
+      members,
+      pot: settings.stake > 0 && potHost ? { host: potHost, stake: stakeStroops } : null,
+    })
+    setPaidPot(null)
     p.onPlaying(true)
   })
+
+  // Mientras se juntan los aportes, todos miran el fondo on-chain.
+  useEffect(() => {
+    if (settings?.phase !== 'funding' || !potHost) {
+      setPot(null)
+      return
+    }
+    let alive = true
+    const poll = () =>
+      getPot(potHost)
+        .then((x) => alive && setPot(x))
+        .catch(() => {})
+    poll()
+    const t = setInterval(poll, 3000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [settings?.phase, potHost])
+
+  // Con el último aporte el contrato arranca la partida: el anfitrión la lanza.
+  useEffect(() => {
+    if (!room || !isHost || !settings || settings.phase !== 'funding' || !pot) return
+    if (pot.players.length < pot.size || launchedPot.current === pot.opened_at) return
+    launchedPot.current = pot.opened_at
+    room.setSettings({ ...settings, phase: 'playing', seed: randomSeed().toString() })
+  }, [pot])
 
   useEffect(() => {
     if (!searching || !room || !isHost || !settings || settings.phase !== 'lobby') return
@@ -247,7 +311,12 @@ export function Coop(p: Props) {
         .map((x) => x.room)
         .find(
           (r): r is RoomInfo =>
-            !!r && r.open && r.code < room.code && r.max === settings.max && r.difficulty === settings.difficulty,
+            !!r &&
+            r.open &&
+            !r.stake &&
+            r.code < room.code &&
+            r.max === settings.max &&
+            r.difficulty === settings.difficulty,
         )
       if (rival) {
         leaveRoom(true)
@@ -277,13 +346,13 @@ export function Coop(p: Props) {
     return { name: name.trim() || 'Jugador', address: p.address, host }
   }
 
-  function openRoom(opts: { difficulty: Difficulty; open: boolean; max: number; match: boolean }) {
+  function openRoom(opts: { difficulty: Difficulty; open: boolean; max: number; match: boolean; stake?: number }) {
     leaveRoom(true)
     setError(null)
     setNotice(null)
     const code = randomCode()
     const r = new RoomNet(code, memberSelf(true))
-    const cfg: RoomSettings = { ...opts, phase: 'lobby', seed: '', order: [] }
+    const cfg: RoomSettings = { stake: 0, ...opts, phase: 'lobby', seed: '', order: [] }
     r.ready().then((id) => r.setSettings({ ...cfg, order: [id] }))
     setRoom(r)
     setRanked(false)
@@ -322,6 +391,7 @@ export function Coop(p: Props) {
         (r): r is RoomInfo =>
           !!r &&
           r.open &&
+          !r.stake &&
           (filters.team === 0 || r.max === filters.team) &&
           (filters.diff < 0 || r.difficulty === filters.diff),
       )
@@ -340,6 +410,7 @@ export function Coop(p: Props) {
     if (!room || !settings || !isHost || busy || starting.current) return
     const ids = [selfId, ...settings.order.filter((id) => id !== selfId && members[id])]
     if (ids.length < 2) return
+    if (settings.stake > 0) return startFunding(ids)
     starting.current = true
     let ok = false
     setNotice(null)
@@ -365,6 +436,100 @@ export function Coop(p: Props) {
     setRanked(ok)
     await room.setSettings({ ...settings, order: ids, phase: 'playing', seed: randomSeed().toString() })
     starting.current = false
+  }
+
+  async function startFunding(ids: string[]) {
+    if (!room || !settings || !p.address) return
+    const wallets = ids.map((id) => members[id]?.address)
+    if (wallets.some((a) => !a) || new Set(wallets).size !== wallets.length) {
+      setError('Para jugar con fondo, cada jugador necesita su propia wallet conectada.')
+      return
+    }
+    starting.current = true
+    setError(null)
+    setNotice(null)
+    try {
+      setBusy('Abriendo el fondo del equipo…')
+      try {
+        await potOpen(p.address, ids.length, settings.difficulty, stakeStroops, setBusy)
+      } catch (e) {
+        if ((e as { code?: number }).code !== 10) throw e
+        const old = await getPot(p.address)
+        if (old && old.players.length >= old.size)
+          throw new Error('Tenés un fondo de otra partida que ya arrancó y no se ha repartido. Se libera solo en menos de una hora.')
+        setBusy('Devolviendo un fondo viejo…')
+        await potCancel(p.address, setBusy)
+        await potOpen(p.address, ids.length, settings.difficulty, stakeStroops, setBusy)
+      }
+      p.onWallet?.()
+      await room.setSettings({ ...settings, order: ids, phase: 'funding', seed: '' })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(null)
+      starting.current = false
+    }
+  }
+
+  async function fund() {
+    if (!p.address || !potHost) return
+    setError(null)
+    try {
+      setBusy('Poniendo tu parte…')
+      const next = await potJoin(p.address, potHost, setBusy)
+      setPot(next.value)
+      setPaidPot(potHost)
+      p.onWallet?.()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function refundMine(host: string) {
+    if (!p.address) return
+    setError(null)
+    try {
+      setBusy('Recuperando tu aporte…')
+      await potLeave(p.address, host, setBusy)
+      setPaidPot(null)
+      setNotice('Te devolvimos tu aporte ✓')
+      p.onWallet?.()
+      return true
+    } catch (e) {
+      setError((e as Error).message)
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function cancelFunding() {
+    if (!room || !settings || !isHost || !p.address) return
+    setError(null)
+    try {
+      setBusy('Devolviendo los aportes…')
+      await potCancel(p.address, setBusy)
+      p.onWallet?.()
+      await room.setSettings({ ...settings, phase: 'lobby' })
+      setNotice('Fondo cancelado: a todos se les devolvió su parte.')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function leaveFromRoom() {
+    if (settings?.phase === 'funding') {
+      if (isHost) {
+        await cancelFunding()
+      } else if (potHost && p.address && pot?.players.includes(p.address)) {
+        if (!(await refundMine(potHost))) return
+      }
+    }
+    leaveRoom()
   }
 
   function backToRoom() {
@@ -398,6 +563,7 @@ export function Coop(p: Props) {
       difficulty: settings.difficulty,
       players: count,
       max: settings.max,
+      stake: settings.stake,
       at: Date.now(),
     })
     setInvited((m) => ({ ...m, [peer.userId]: true }))
@@ -409,6 +575,18 @@ export function Coop(p: Props) {
       .then(() => setNotice(`${label} copiado ✓`))
       .catch(() => setNotice(text))
   }
+
+  const strandedPot = paidPot && !(settings?.phase === 'funding' && potHost === paidPot) ? paidPot : null
+
+  // Si el fondo se canceló, ya arrancó o expiró, no hay nada que recuperar.
+  useEffect(() => {
+    if (!strandedPot || !p.address) return
+    getPot(strandedPot)
+      .then((x) => {
+        if (!x || !x.players.includes(p.address!) || x.players.length >= x.size) setPaidPot(null)
+      })
+      .catch(() => {})
+  }, [strandedPot])
 
   const searchingNow = peers.filter((x) => x.searching).length + (searching ? 1 : 0)
   const publicRooms = peers
@@ -436,6 +614,8 @@ export function Coop(p: Props) {
         onBack={backToRoom}
         onLeave={leaveGame}
         onRegistered={refreshBoard}
+        pot={playing.pot}
+        onWallet={p.onWallet}
       />
     )
   }
@@ -458,10 +638,18 @@ export function Coop(p: Props) {
         </label>
       </div>
 
-      {(error || notice) && (
+      {(error || notice || strandedPot) && (
         <div className="coop__msgs">
           {error && <p className="error">{error}</p>}
           {notice && <p className="coop__notice">{notice}</p>}
+          {strandedPot && (
+            <p className="coop__notice">
+              💰 Pusiste plata en un fondo que no llegó a arrancar.{' '}
+              <button className="mini-btn mini-btn--gold" disabled={!!busy} onClick={() => refundMine(strandedPot)}>
+                Recuperar mi aporte
+              </button>
+            </p>
+          )}
         </div>
       )}
 
@@ -580,8 +768,9 @@ export function Coop(p: Props) {
               <Rule icon={<SpriteIcon name="machete" scale={2} />} title="Cada quien su mejora">
                 Al pasar la ronda cada uno elige su mejora. La siguiente empieza cuando todos eligieron.
               </Rule>
-              <Rule icon={<SpriteIcon name="tamal" scale={2} />} title="Gratis y on-chain">
-                No se paga entrada. El anfitrión registra al equipo en la clasificación del contrato.
+              <Rule icon={<SpriteIcon name="tamal" scale={2} />} title="Gratis o con fondo">
+                Gratis: solo la clasificación. Con fondo, cada uno pone 1, 2 o 5 XLM y, según las rondas y la dificultad,
+                todos recuperan o ganan lo mismo del pozo.
               </Rule>
             </div>
           </section>
@@ -600,10 +789,16 @@ export function Coop(p: Props) {
               busy={busy}
               matchLeft={matchAt ? Math.max(0, Math.ceil((matchAt - now) / 1000)) : null}
               hasWallet={!!p.address}
+              address={p.address}
+              entryFee={entryFee}
+              pot={pot}
+              onFund={fund}
+              onUnfund={() => potHost && refundMine(potHost)}
+              onCancelFunding={cancelFunding}
               onSettings={(s) => room.setSettings(s)}
               onStart={startGame}
               onKick={(id) => room.kick(id, 'El anfitrión te sacó de la sala.')}
-              onLeave={() => leaveRoom()}
+              onLeave={leaveFromRoom}
               onCopy={copy}
               onConnect={p.onConnect}
             />
@@ -750,7 +945,8 @@ export function Coop(p: Props) {
                       <b>{inv.from}</b> te invita
                     </span>
                     <small>
-                      Sala {inv.code} · {inv.players}/{inv.max} · {DIFFICULTY_NAMES[inv.difficulty]} · hace{' '}
+                      Sala {inv.code} · {inv.players}/{inv.max} · {DIFFICULTY_NAMES[inv.difficulty]}
+                      {inv.stake ? ` · 💰 ${fmtXlm((inv.stake * entryFee) / STROOPS)} XLM` : ''} · hace{' '}
                       {Math.max(1, Math.round((now - inv.at) / 60000))} min
                     </small>
                     <div className="invite__actions">
@@ -782,6 +978,7 @@ export function Coop(p: Props) {
                       <b>Sala de {r.host}</b>
                       <small>
                         {TEAM_NAMES[r.max] ?? `${r.max} jugadores`} · {DIFFICULTY_NAMES[r.difficulty]}
+                        {r.stake ? ` · 💰 ${fmtXlm((r.stake * entryFee) / STROOPS)} XLM` : ' · gratis'}
                       </small>
                     </span>
                     <span className="proom__seats">
@@ -824,6 +1021,12 @@ function RoomPanel(p: {
   busy: string | null
   matchLeft: number | null
   hasWallet: boolean
+  address: string | null
+  entryFee: number
+  pot: CoopPot | null
+  onFund: () => void
+  onUnfund: () => void
+  onCancelFunding: () => void
   onSettings: (s: RoomSettings) => void
   onStart: () => void
   onKick: (id: string) => void
@@ -836,6 +1039,17 @@ function RoomPanel(p: {
   const link = `${location.origin}${location.pathname}?sala=${p.code}`
   const slots = Array.from({ length: max }, (_, i) => p.seats[i] ?? null)
   const count = p.seats.length
+  const stake = s?.stake ?? 0
+  const stakeXlm = (stake * p.entryFee) / STROOPS
+  const funding = s?.phase === 'funding'
+  const team = Math.min(MAX_PLAYERS, Math.max(2, funding ? (p.pot?.size ?? count) : count))
+  const difficulty = s?.difficulty ?? 0
+  const noWallet = p.seats.filter((id) => !p.members[id]?.address).map((id) => p.members[id]?.name ?? 'Alguien')
+  const paid = (id: string) => {
+    const a = p.members[id]?.address
+    return !!a && !!p.pot?.players.includes(a)
+  }
+  const iPaid = !!p.address && !!p.pot?.players.includes(p.address)
 
   return (
     <section className="search search--room">
@@ -859,22 +1073,62 @@ function RoomPanel(p: {
           <div className="busy">
             <span className="spinner" /> Buscando la sala…
           </div>
+        ) : funding ? (
+          <div className="fund">
+            <b className="fund__title">💰 Fondo del equipo</b>
+            <small>
+              Cada uno pone <b>{fmtXlm(stakeXlm)} XLM</b> · {p.pot ? `${p.pot.players.length}/${p.pot.size}` : '…'} aportes
+            </small>
+            {p.busy ? (
+              <div className="busy">
+                <span className="spinner" /> {p.busy}
+              </div>
+            ) : p.isHost ? (
+              <>
+                <small className="waiting">⏳ Esperando los aportes del equipo…</small>
+                <button className="mini-btn" onClick={p.onCancelFunding}>
+                  ✕ Cancelar y devolver la plata
+                </button>
+              </>
+            ) : iPaid ? (
+              <>
+                <small className="waiting">✓ Ya pusiste tu parte. Arranca cuando estén todos.</small>
+                <button className="mini-btn" onClick={p.onUnfund}>
+                  Bajarme y recuperar mi aporte
+                </button>
+              </>
+            ) : p.address ? (
+              <button className="big-btn big-btn--green" onClick={p.onFund}>
+                💰 Poner mis {fmtXlm(stakeXlm)} XLM
+              </button>
+            ) : (
+              <button className="mini-btn mini-btn--gold" onClick={p.onConnect}>
+                🔌 Conectá tu wallet para aportar
+              </button>
+            )}
+          </div>
         ) : p.busy ? (
           <div className="busy">
             <span className="spinner" /> {p.busy}
           </div>
         ) : p.isHost ? (
           <>
-            <button className="big-btn big-btn--red" disabled={count < 2} onClick={p.onStart}>
-              <SpriteIcon name="machete" scale={2} /> ¡A la selva!
+            <button
+              className="big-btn big-btn--red"
+              disabled={count < 2 || (stake > 0 && noWallet.length > 0)}
+              onClick={p.onStart}
+            >
+              <SpriteIcon name="machete" scale={2} /> {stake > 0 ? 'Abrir el fondo' : '¡A la selva!'}
             </button>
             <small>
               {count < 2
                 ? 'Necesitás al menos un compañero'
-                : p.matchLeft !== null
-                  ? `Empieza solo en ${p.matchLeft}s`
-                  : `${count} de ${max} listos`}
-              {!p.hasWallet && ' · sin wallet no entra al ranking'}
+                : stake > 0 && noWallet.length > 0
+                  ? `Con fondo todos necesitan wallet: falta ${noWallet.join(', ')}`
+                  : p.matchLeft !== null
+                    ? `Empieza solo en ${p.matchLeft}s`
+                    : `${count} de ${max} listos`}
+              {stake === 0 && !p.hasWallet && ' · sin wallet no entra al ranking'}
             </small>
           </>
         ) : (
@@ -903,6 +1157,9 @@ function RoomPanel(p: {
                       </b>
                       <small>{m.address ? short(m.address) : 'sin wallet'}</small>
                     </span>
+                    {funding && (
+                      <span className={`tag tag--static ${paid(id!) ? 'tag--paid' : ''}`}>{paid(id!) ? '✓ APORTÓ' : '⏳'}</span>
+                    )}
                     {m.host ? (
                       <span className="tag tag--static">ANFITRIÓN</span>
                     ) : (
@@ -926,10 +1183,30 @@ function RoomPanel(p: {
               <span>DIFICULTAD</span>
               <Pills
                 value={s.difficulty}
-                disabled={!p.isHost || !!p.busy}
+                disabled={!p.isHost || !!p.busy || funding}
                 onChange={(difficulty) => p.onSettings({ ...s, difficulty })}
                 options={DIFFICULTY_NAMES.map((n, i) => ({ value: i as Difficulty, label: n }))}
               />
+            </div>
+            <div className="filter">
+              <span>FONDO POR PERSONA</span>
+              <Pills
+                value={stake}
+                disabled={!p.isHost || !!p.busy || s.match || funding}
+                onChange={(v) => p.onSettings({ ...s, stake: v })}
+                options={[
+                  { value: 0, label: 'Gratis' },
+                  ...STAKE_STEPS.map((k) => ({ value: k, label: `💰 ${fmtXlm((k * p.entryFee) / STROOPS)} XLM` })),
+                ]}
+              />
+              {stake > 0 && (
+                <small className="fund__hint">
+                  {TEAM_NAMES[team]} en {DIFFICULTY_NAMES[difficulty].toLowerCase()}: recuperan la plata en la ronda{' '}
+                  {coopBreakEven(team, difficulty)}; en la 15 cada uno cobra{' '}
+                  {fmtXlm((stakeXlm * coopMultiplierBps(15, team, difficulty)) / 10_000)} XLM y en la 30,{' '}
+                  {fmtXlm((stakeXlm * coopMultiplierBps(30, team, difficulty)) / 10_000)} XLM.
+                </small>
+              )}
             </div>
             <div className="filter">
               <span>VISIBLE</span>

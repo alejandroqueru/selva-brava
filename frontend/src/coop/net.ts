@@ -17,6 +17,8 @@ export interface RoomInfo {
   max: number
   difficulty: Difficulty
   open: boolean
+  /** Aporte por persona en veces la entrada (0 = gratis). Puede faltar en versiones viejas. */
+  stake?: number
 }
 
 export interface Presence {
@@ -38,6 +40,7 @@ export interface Invite {
   difficulty: Difficulty
   players: number
   max: number
+  stake?: number
   at: number
 }
 
@@ -52,10 +55,24 @@ export interface RoomSettings {
   max: number
   open: boolean
   match: boolean
-  phase: 'lobby' | 'playing'
+  /** Aporte por persona en veces la entrada (0 = gratis). */
+  stake: number
+  /** lobby → funding (cada quien pone su parte) → playing */
+  phase: 'lobby' | 'funding' | 'playing'
   seed: string
   order: string[]
 }
+
+/** Aviso a la sala de que alguien repartió el fondo. */
+export interface Payout {
+  by: string
+  rounds: number
+  each: number
+  rank: number
+  capped: boolean
+}
+
+export const STAKE_STEPS = [1, 2, 5]
 
 export function randomCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(4))
@@ -127,6 +144,7 @@ export class RoomNet {
   private cfg: SharedState<RoomSettings | null>
   private game: MessageAction<NetMsg>
   private bye: MessageAction<string>
+  private paid: MessageAction<Payout>
   selfId = ''
 
   constructor(code: string, me: Member) {
@@ -139,6 +157,7 @@ export class RoomNet {
     this.cfg = this.room.makeState<RoomSettings>('settings', null)
     this.game = this.room.makeAction<NetMsg>('game')
     this.bye = this.room.makeAction<string>('bye')
+    this.paid = this.room.makeAction<Payout>('paid')
     this.room.getSelf().then((s) => (this.selfId = s.userId))
   }
 
@@ -210,6 +229,14 @@ export class RoomNet {
 
   onKicked(fn: (reason: string) => void) {
     return this.bye.onMessage((reason) => fn(reason))
+  }
+
+  sendPayout(payout: Payout) {
+    this.paid.send(payout).catch(() => {})
+  }
+
+  onPayout(fn: (payout: Payout) => void) {
+    return this.paid.onMessage((payout) => fn(payout))
   }
 
   leave() {

@@ -19,6 +19,8 @@ pub enum DataKey {
     CoopBoard(u32, u32),
     /// Instance: contadores del modo cooperativo.
     CoopStats,
+    /// Temporary: fondo compartido de una partida cooperativa con plata, por anfitrión.
+    CoopPot(Address),
 }
 
 #[contracttype]
@@ -99,6 +101,48 @@ pub struct CoopEntry {
     /// Animales espantados entre todo el equipo (desempate).
     pub scared: u32,
     pub ledger: u32,
+}
+
+/// Fondo compartido de una partida cooperativa con plata. Cada jugador pone
+/// `stake`; cuando están todos, arranca la partida y el reloj antitrampa.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CoopPot {
+    pub host: Address,
+    /// Jugadores que tiene que haber en la partida (2 a 4).
+    pub size: u32,
+    /// 0 normal, 1 difícil, 2 pesadilla.
+    pub difficulty: u32,
+    /// Aporte de cada jugador, en stroops.
+    pub stake: i128,
+    /// Quienes ya pusieron su parte (el anfitrión primero).
+    pub players: Vec<Address>,
+    pub opened_at: u32,
+    /// Ledger en que se completó el equipo (0 mientras se juntan los aportes).
+    pub started_at: u32,
+    pub expires_at: u32,
+}
+
+impl CoopPot {
+    /// La partida arranca cuando ya pusieron su parte todos los jugadores.
+    pub fn started(&self) -> bool {
+        self.players.len() >= self.size
+    }
+}
+
+/// Resultado de repartir un fondo cooperativo.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PotResult {
+    pub rounds: u32,
+    /// Multiplicador sobre el aporte de cada uno (10_000 = x1).
+    pub multiplier_bps: u32,
+    /// Lo que cobró cada jugador.
+    pub each: i128,
+    /// `true` si el pozo no alcanzaba y se repartió el máximo permitido.
+    pub capped: bool,
+    /// Puesto en la tabla cooperativa (0 si no entró).
+    pub rank: u32,
 }
 
 #[contracttype]

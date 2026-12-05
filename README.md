@@ -29,7 +29,7 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 
 También hay un modo **🎮 Practicar gratis** sin wallet, para que cualquiera pruebe el juego.
 
-## 🤝 Modo cooperativo (2 a 4 jugadores, gratis)
+## 🤝 Modo cooperativo (2 a 4 jugadores, gratis o con fondo)
 
 Desde el inicio tocá **Cooperativo** y llegás a un hub con todo a mano:
 
@@ -39,13 +39,33 @@ Desde el inicio tocá **Cooperativo** y llegás a un hub con todo a mano:
 - **Invitaciones:** dentro de una sala ves quién está en línea y lo invitás. Las invitaciones que te llegan aparecen en su panel para aceptar o descartar.
 - **Clasificación cooperativa on-chain:** top 10 por tamaño de equipo y dificultad (Normal, Difícil, Pesadilla).
 
+### 💰 Con fondo compartido
+
+En la sala, el anfitrión elige **Fondo por persona**: *Gratis*, **1, 2 o 5 XLM**. Con fondo:
+
+1. **Abrir el fondo:** el anfitrión pone su parte (`pot_open`) y a cada compañero le aparece **💰 Poner mis X XLM** (`pot_join`). Todos necesitan su propia wallet.
+2. **Con el último aporte arranca la partida**, y también el reloj antitrampa. Antes de eso, cualquiera se puede bajar y recuperar su plata (`pot_leave`), o el anfitrión cancela y se les devuelve a todos (`pot_cancel`).
+3. **El equipo juega contra el pozo.** Al final, cualquiera del equipo toca **Repartir el fondo** (`pot_settle`) y **todos cobran lo mismo**: `aporte × multiplicador`.
+
+El multiplicador es el de solitario (sin tamales), ajustado por dificultad y tamaño del equipo:
+
+| | Normal | Difícil | Pesadilla |
+|---|---|---|---|
+| Bono por dificultad | x1 | x1.5 | x2 |
+| Recuperan la plata (dúo) | ronda 10 | ronda 8 | ronda 7 |
+| Ronda 15, aporte de 1 XLM (dúo) | 1,93 XLM | 2,9 XLM | 3,86 XLM |
+| Ronda 30, aporte de 1 XLM (dúo) | 6,05 XLM | 9,07 XLM | 12,1 XLM |
+
+Entre más grande el equipo, más fácil: dúo x0.9, trío x0.85, escuadra x0.8. Con menos de 3 rondas nadie cobra y la plata queda en el pozo. Como en solitario, el total que se reparte nunca pasa de la mitad del pozo. Si nadie reparte en una hora, el fondo expira y también queda en el pozo.
+
 **Reglas en equipo:** cada quien tiene su color y su manada. Si tu vida llega a 0 quedás **caído** 60 s; si un compañero se te queda al lado 3 s, te levanta con 40 % de vida. Si nadie llega, quedás fuera hasta la siguiente ronda. Al terminar cada ronda todos vuelven y cada uno elige su propia mejora. La partida termina cuando no queda nadie en pie. El jaguar tiene más vida entre más grande sea el equipo.
 
 **Cómo funciona por dentro:**
 
 - **Red P2P sin servidor** con [Trystero](https://github.com/dmotz/trystero): WebRTC entre navegadores, con relays públicos de Nostr solo para encontrarse. GitHub Pages sigue siendo un sitio estático.
 - **El anfitrión manda:** simula la partida completa y manda fotos del estado 15 veces por segundo. Cada cliente mueve su personaje al toque (sin esperar la red), manda su posición 20 veces por segundo e interpola a los animales.
-- **On-chain y gratis:** si el anfitrión tiene wallet, al arrancar firma `coop_start` con las direcciones del equipo y al final `coop_finish`. No hay entrada ni premio; solo la gloria en la tabla. Se aplica la misma antitrampa por ledgers que en solitario.
+- **On-chain:** en una sala gratis, si el anfitrión tiene wallet, al arrancar firma `coop_start` con las direcciones del equipo y al final `coop_finish` (solo la gloria en la tabla). Con fondo se usan `pot_*` y cada quien firma su propio aporte. Las dos usan la misma antitrampa por ledgers que en solitario.
+- **Matchmaking y salas públicas:** *Buscar partida* solo junta salas gratis; las salas con fondo se ven en la lista pública con su aporte.
 
 > Mantené la pestaña del juego visible: el navegador frena las pestañas en segundo plano. El modo cooperativo compensa con un reloj de respaldo, pero se juega mejor al frente.
 
@@ -117,6 +137,7 @@ El registro usa [`passkey-kit`](https://github.com/stellar/passkey-kit) para que
 | `Player(jugador)` | **persistent** | 60 días | Al jugar, solo si quedan < 30 días | Tu historial (mejor ronda, ganado, pagado, tamales) no debe perderse, pero tampoco se paga renta eterna por cuentas inactivas. |
 | `Leaderboard` | **persistent** | 90 días | Al mejorarla **y en cada entrada** si quedan < 60 días | El dato compartido más valioso: se mantiene vivo mientras haya actividad, aunque nadie lo supere. |
 | `CoopRun(anfitrión)` | **temporary** | 720 ledgers ≈ 1 hora, fijo | Nunca | La partida cooperativa abierta: mismo reloj que la expedición, sin plata de por medio. |
+| `CoopPot(anfitrión)` | **temporary** | 720 ledgers ≈ 1 hora, fijo | Nunca (unirse no lo renueva) | El fondo compartido: si nadie lo reparte a tiempo, la plata queda en el pozo. |
 | `CoopBoard(tamaño, dificultad)` | **persistent** | 90 días | Al registrar una partida | Una tabla por combinación de equipo y dificultad. |
 
 ### Decisiones clave
@@ -129,7 +150,7 @@ El registro usa [`passkey-kit`](https://github.com/stellar/passkey-kit) para que
 
 > ℹ️ **Honestidad técnica:** el puntaje lo reporta el cliente. La validación por tiempo y los topes limitan lo que alguien podría ganar con trampa, pero no lo eliminan. Para dinero real habría que agregar una prueba de la partida (por ejemplo, repetir en el servidor las entradas del jugador con la semilla on-chain) o un oráculo. Para Testnet y el bootcamp es un equilibrio razonable.
 
-Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contracts/selva/src/lib.rs) (reglas), [`test.rs`](contracts/selva/src/test.rs) (26 tests).
+Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contracts/selva/src/lib.rs) (reglas), [`test.rs`](contracts/selva/src/test.rs) (34 tests).
 
 ---
 
@@ -148,9 +169,14 @@ Código: [`storage.rs`](contracts/selva/src/storage.rs) (TTL), [`lib.rs`](contra
 | `coop_start(host, mates, size, difficulty)` | Abre una partida cooperativa gratis (equipo de 2 a 4, dificultad 0 a 2). |
 | `coop_finish(host, rounds, scared) -> u32` | Valida el tiempo y registra al equipo; devuelve el puesto (0 si no entró al top 10). |
 | `coop_board(size, difficulty)`, `coop_stats()` | Clasificación cooperativa y contadores. |
+| `pot_open(host, size, difficulty, stake)` | Abre un fondo cooperativo y pone el aporte del anfitrión (1, 2 o 5 veces la entrada). |
+| `pot_join(player, host)` | Pone el aporte de un compañero; con el último arranca la partida. |
+| `pot_leave(player, host)`, `pot_cancel(host)` | Antes de arrancar: devuelven el aporte de uno o de todos. |
+| `pot_settle(caller, host, rounds, scared) -> PotResult` | Cualquiera del equipo reparte: todos cobran lo mismo y el equipo entra en la tabla. |
+| `get_pot(host)`, `pot_preview(rounds, size, difficulty)` | Lecturas. |
 | `set_entry_fee`, `withdraw`, `upgrade` | Solo admin. |
 
-**Errores:** `1 NoExpedition`, `2 ExpeditionInProgress`, `3 InvalidRounds`, `4 InvalidTamales`, `5 TooFast`, `6 InvalidAmount`, `7 NoCoopRun`, `8 InvalidTeam`, `9 InvalidDifficulty`.
+**Errores:** `1 NoExpedition`, `2 ExpeditionInProgress`, `3 InvalidRounds`, `4 InvalidTamales`, `5 TooFast`, `6 InvalidAmount`, `7 NoCoopRun`, `8 InvalidTeam`, `9 InvalidDifficulty`, `10 PotInProgress`, `11 PotStarted`, `12 NotInPot`, `13 PotFull`, `14 PotNotStarted`, `15 InvalidStake`.
 
 ### Desde la CLI
 
@@ -168,7 +194,7 @@ stellar contract invoke --id $ID --source yo --network testnet -- leaderboard
 ## 🛠️ Desarrollo local
 
 ```bash
-cargo test                 # 26 tests del contrato
+cargo test                 # 34 tests del contrato
 ./scripts/deploy.sh        # compila, despliega en Testnet y fondea el pozo
 
 cd frontend

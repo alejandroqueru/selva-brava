@@ -384,6 +384,10 @@ export default function App() {
           }}
           onConnect={() => setShowConnect(true)}
           onPlaying={setCoopPlaying}
+          onWallet={() => {
+            if (address) refreshPlayer(address).catch(() => {})
+            refreshPublic().catch(() => {})
+          }}
         />
       ) : !mode ? (
         <Lobby

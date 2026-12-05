@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Game, type GameSummary, type Hud as HudState } from '../game/engine'
 import type { UpgradeDef, UpgradeId } from '../game/data'
 import { FOODS } from '../game/data'
-import { coopFinish } from '../stellar'
+import { coopFinish, getLatestLedger, getPot, potSettle } from '../stellar'
+import { MIN_LEDGERS_PER_ROUND, STROOPS, coopMultiplierBps, fmtXlm } from '../config'
 import { UpgradeModal } from '../components/UpgradeModal'
 import { SpriteIcon } from '../components/SpriteIcon'
-import { DIFFICULTY_NAMES, TEAM_NAMES, type Difficulty, type Member, type RoomNet } from './net'
+import { DIFFICULTY_NAMES, TEAM_NAMES, type Difficulty, type Member, type Payout, type RoomNet } from './net'
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 interface Props {
   net: RoomNet
@@ -21,6 +24,9 @@ interface Props {
   onBack: () => void
   onLeave: () => void
   onRegistered: () => void
+  /** Fondo compartido de la partida (null = gratis). `stake` en stroops. */
+  pot: { host: string; stake: number } | null
+  onWallet?: () => void
 }
 
 export function CoopGame(p: Props) {
@@ -35,6 +41,7 @@ export function CoopGame(p: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [payout, setPayout] = useState<Payout | null>(null)
 
   useEffect(() => {
     const game = new Game(
@@ -70,11 +77,17 @@ export function CoopGame(p: Props) {
         game.destroy()
       } else game.removeMember(userId)
     })
+    const offPayout = p.net.onPayout((x) => {
+      setPayout(x)
+      p.onWallet?.()
+      p.onRegistered()
+    })
     game.start()
     canvasRef.current?.focus()
     return () => {
       offGame()
       offLeave()
+      offPayout()
       game.destroy()
       gameRef.current = null
     }
@@ -125,7 +138,80 @@ export function CoopGame(p: Props) {
     }
   }
 
+  async function settle(rounds: number, scared: number) {
+    if (!p.pot || !p.address) return
+    setError(null)
+    try {
+      setBusy('Revisando el fondo…')
+      const pot = await getPot(p.pot.host)
+      if (!pot) throw new Error('El fondo ya no existe: alguien del equipo ya lo repartió o expiró.')
+      const need = pot.started_at + rounds * MIN_LEDGERS_PER_ROUND
+      while ((await getLatestLedger()) < need) {
+        setBusy('Esperando a que la red registre el tiempo de juego…')
+        await sleep(2500)
+      }
+      const { value } = await potSettle(p.address, p.pot.host, rounds, scared, setBusy)
+      const mine: Payout = {
+        by: p.members[p.selfId]?.name ?? 'Alguien',
+        rounds: value.rounds,
+        each: value.each,
+        rank: value.rank,
+        capped: value.capped,
+      }
+      setPayout(mine)
+      p.net.sendPayout(mine)
+      p.onWallet?.()
+      p.onRegistered()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const size = p.order.length
+  const previewEach = (rounds: number) =>
+    p.pot ? (p.pot.stake * coopMultiplierBps(rounds, size, p.difficulty)) / 10_000 / STROOPS : 0
+  const stakeXlm = p.pot ? p.pot.stake / STROOPS : 0
+
+  function PotBox({ rounds, scared }: { rounds: number; scared: number }) {
+    if (!p.pot) return null
+    const each = previewEach(rounds)
+    return (
+      <div className="pot-box">
+        {payout ? (
+          <p className="ok">
+            💰 {payout.by} repartió el fondo: cada uno cobró <b>{fmtXlm(payout.each / STROOPS)} XLM</b>
+            {payout.capped ? ' (tope: la mitad del pozo)' : ''}
+            {payout.rank > 0 ? ` · 🏆 puesto #${payout.rank}` : ''}
+          </p>
+        ) : (
+          <>
+            <p>
+              Pusieron {fmtXlm(stakeXlm)} XLM cada uno.{' '}
+              {each > 0 ? (
+                <>
+                  Con {rounds} rondas, cada uno cobra <b>{fmtXlm(each)} XLM</b> ({each >= stakeXlm ? 'ganancia' : 'recuperan una parte'}).
+                </>
+              ) : (
+                <>Con menos de 3 rondas no se cobra nada: la plata queda en el pozo.</>
+              )}
+            </p>
+            {busy ? (
+              <div className="busy">
+                <span className="spinner" /> {busy}
+              </div>
+            ) : p.address ? (
+              <button className="btn btn--gold btn--big" onClick={() => settle(rounds, scared)}>
+                💰 {each > 0 ? 'Repartir el fondo' : 'Cerrar el fondo'}
+              </button>
+            ) : null}
+            <small className="dim">Cualquiera del equipo puede repartirlo y todos cobran lo mismo.</small>
+          </>
+        )}
+      </div>
+    )
+  }
   const hpPct = hud ? (hud.hp / hud.maxHp) * 100 : 100
 
   return (
@@ -202,6 +288,8 @@ export function CoopGame(p: Props) {
             <div className="panel">
               <h2>🌧️ El anfitrión se desconectó</h2>
               <p className="dim">La partida se terminó porque el anfitrión salió de la sala.</p>
+              <PotBox rounds={Math.max(0, (hud?.round ?? 1) - 1)} scared={hud?.scared ?? 0} />
+              {error && <p className="error">{error}</p>}
               <button
                 className="btn btn--primary"
                 onClick={() => {
@@ -247,7 +335,9 @@ export function CoopGame(p: Props) {
                   </li>
                 ))}
               </ul>
-              {p.isHost ? (
+              {p.pot ? (
+                <PotBox rounds={summary.rounds} scared={summary.scared} />
+              ) : p.isHost ? (
                 p.ranked && summary.rounds > 0 ? (
                   result ? (
                     <p className="ok">{result}</p>
@@ -298,7 +388,7 @@ export function CoopGame(p: Props) {
       <div className="stage__foot">
         <span className="dim">
           🤝 Sala {p.net.code} · {TEAM_NAMES[size] ?? size} · {DIFFICULTY_NAMES[p.difficulty]}
-          {p.ranked ? ' · clasificada' : ''}
+          {p.pot ? ` · 💰 ${fmtXlm(stakeXlm)} XLM c/u` : p.ranked ? ' · clasificada' : ''}
         </span>
         <div className="stage__actions">
           <button className="btn btn--small" onClick={toggleExpanded} title="Tecla F">

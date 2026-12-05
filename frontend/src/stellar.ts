@@ -88,6 +88,25 @@ export interface CoopRun {
   started_at: number
 }
 
+export interface CoopPot {
+  host: string
+  size: number
+  difficulty: number
+  stake: number
+  players: string[]
+  opened_at: number
+  started_at: number
+  expires_at: number
+}
+
+export interface PotResult {
+  rounds: number
+  multiplier_bps: number
+  each: number
+  capped: boolean
+  rank: number
+}
+
 export interface CoopStats {
   runs: number
   finished: number
@@ -117,6 +136,12 @@ const CONTRACT_ERRORS: Record<number, string> = {
   7: 'No hay partida cooperativa abierta (expiró o ya se registró).',
   8: 'Equipo inválido: de 2 a 4 jugadores, sin repetidos.',
   9: 'Dificultad inválida.',
+  10: 'Ya tenés un fondo cooperativo abierto.',
+  11: 'La partida ya arrancó: ya no se puede devolver la plata.',
+  12: 'Ese fondo ya no existe (se repartió, se canceló o expiró).',
+  13: 'El fondo ya está completo o ya pusiste tu parte.',
+  14: 'Todavía faltan aportes: la partida no ha arrancado.',
+  15: 'Aporte inválido: 1, 2 o 5 veces la entrada.',
 }
 
 export class GameError extends Error {
@@ -412,3 +437,30 @@ export const coopStart = (
 
 export const coopFinish = (host: string, rounds: number, scared: number, onStatus?: (s: string) => void) =>
   invoke<number>(host, 'coop_finish', [addr(host), u32(rounds), u32(scared)], onStatus)
+
+export const getPot = (host: string) => read<CoopPot | null>('get_pot', addr(host))
+
+export const potOpen = (
+  host: string,
+  size: number,
+  difficulty: number,
+  stake: number,
+  onStatus?: (s: string) => void,
+) => invoke<CoopPot>(host, 'pot_open', [addr(host), u32(size), u32(difficulty), i128(BigInt(stake))], onStatus)
+
+export const potJoin = (player: string, host: string, onStatus?: (s: string) => void) =>
+  invoke<CoopPot>(player, 'pot_join', [addr(player), addr(host)], onStatus)
+
+export const potLeave = (player: string, host: string, onStatus?: (s: string) => void) =>
+  invoke<CoopPot>(player, 'pot_leave', [addr(player), addr(host)], onStatus)
+
+export const potCancel = (host: string, onStatus?: (s: string) => void) =>
+  invoke<null>(host, 'pot_cancel', [addr(host)], onStatus)
+
+export const potSettle = (
+  caller: string,
+  host: string,
+  rounds: number,
+  scared: number,
+  onStatus?: (s: string) => void,
+) => invoke<PotResult>(caller, 'pot_settle', [addr(caller), addr(host), u32(rounds), u32(scared)], onStatus)

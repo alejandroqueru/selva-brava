@@ -9,11 +9,12 @@
 //! | CoopRun           | temporary  | 720 ledgers (~1 h), fijo    | Plazo para terminar la partida cooperativa |
 //! | CoopBoard         | persistent | 90 días, renovado al usarla | Tablas cooperativas por equipo y dificultad |
 //! | CoopStats         | instance   | igual que Config            | Contadores pequeños |
+//! | CoopPot           | temporary  | 720 ledgers (~1 h), fijo    | Plazo del fondo compartido; si nadie reparte, queda en el pozo |
 
 use soroban_sdk::{Address, Env, Vec};
 
 use crate::types::{
-    BraveEntry, Config, CoopEntry, CoopRun, CoopStats, DataKey, Expedition, GlobalStats,
+    BraveEntry, Config, CoopEntry, CoopPot, CoopRun, CoopStats, DataKey, Expedition, GlobalStats,
     PlayerStats,
 };
 
@@ -163,4 +164,26 @@ pub fn get_coop_stats(env: &Env) -> CoopStats {
 
 pub fn set_coop_stats(env: &Env, stats: &CoopStats) {
     env.storage().instance().set(&DataKey::CoopStats, stats);
+}
+
+/// El fondo tiene un plazo fijo desde que se abre: `fresh` solo al crearlo.
+pub fn set_coop_pot(env: &Env, pot: &CoopPot, fresh: bool) {
+    let key = DataKey::CoopPot(pot.host.clone());
+    let storage = env.storage().temporary();
+    storage.set(&key, pot);
+    if fresh {
+        storage.extend_ttl(&key, EXPEDITION_TTL, EXPEDITION_TTL);
+    }
+}
+
+pub fn get_coop_pot(env: &Env, host: &Address) -> Option<CoopPot> {
+    env.storage()
+        .temporary()
+        .get(&DataKey::CoopPot(host.clone()))
+}
+
+pub fn remove_coop_pot(env: &Env, host: &Address) {
+    env.storage()
+        .temporary()
+        .remove(&DataKey::CoopPot(host.clone()));
 }

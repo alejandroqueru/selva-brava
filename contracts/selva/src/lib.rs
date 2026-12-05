@@ -18,6 +18,13 @@
 //! `coop_start`, juegan juntos por P2P y al final `coop_finish` registra al
 //! equipo en la tabla de su tamaño (dúo, trío, escuadra) y dificultad, con
 //! la misma antitrampa por ledgers.
+//!
+//! **Cooperativo con fondo**: el anfitrión abre un fondo con `pot_open` y
+//! cada compañero pone la misma plata con `pot_join`. Cuando están todos,
+//! arranca la partida. Al final cualquiera del equipo llama `pot_settle`: el
+//! equipo juega contra el pozo y todos cobran lo mismo, según las rondas, la
+//! dificultad y el tamaño del equipo. Antes de arrancar, `pot_leave` y
+//! `pot_cancel` devuelven los aportes.
 
 use soroban_sdk::{contract, contractimpl, token, Address, BytesN, Env, Vec};
 
@@ -28,8 +35,8 @@ mod types;
 pub use errors::Error;
 pub use storage::{BOARD_SIZE, EXPEDITION_TTL};
 pub use types::{
-    BraveEntry, ClaimResult, Config, CoopEntry, CoopRun, CoopStats, Expedition, GlobalStats,
-    PlayerStats,
+    BraveEntry, ClaimResult, Config, CoopEntry, CoopPot, CoopRun, CoopStats, Expedition,
+    GlobalStats, PlayerStats, PotResult,
 };
 
 /// Rondas mínimas para cobrar algo.
@@ -49,6 +56,12 @@ pub const MIN_TEAM: u32 = 2;
 pub const MAX_TEAM: u32 = 4;
 /// Dificultades cooperativas: normal, difícil y pesadilla.
 pub const DIFFICULTIES: u32 = 3;
+/// Aportes permitidos en un fondo cooperativo, en veces la entrada.
+pub const STAKE_STEPS: [i128; 3] = [1, 2, 5];
+/// Bono por dificultad sobre el multiplicador: normal x1, difícil x1.5, pesadilla x2.
+pub const DIFFICULTY_BPS: [u32; 3] = [10_000, 15_000, 20_000];
+/// Ajuste por tamaño de equipo (entre más, más fácil): dúo, trío, escuadra.
+pub const TEAM_BPS: [u32; 3] = [9_000, 8_500, 8_000];
 
 const BPS: i128 = 10_000;
 
@@ -282,6 +295,198 @@ impl Selva {
         storage::get_coop_stats(&env)
     }
 
+    // ------------------------------------------ cooperativo con fondo
+
+    /// El anfitrión abre el fondo y pone su parte. `stake` tiene que ser 1, 2
+    /// o 5 veces la entrada.
+    pub fn pot_open(
+        env: Env,
+        host: Address,
+        size: u32,
+        difficulty: u32,
+        stake: i128,
+    ) -> Result<CoopPot, Error> {
+        host.require_auth();
+        storage::extend_instance(&env);
+
+        if !(MIN_TEAM..=MAX_TEAM).contains(&size) {
+            return Err(Error::InvalidTeam);
+        }
+        if difficulty >= DIFFICULTIES {
+            return Err(Error::InvalidDifficulty);
+        }
+        let config = storage::get_config(&env);
+        if !STAKE_STEPS.iter().any(|k| k * config.entry_fee == stake) {
+            return Err(Error::InvalidStake);
+        }
+        if storage::get_coop_pot(&env, &host).is_some() {
+            return Err(Error::PotInProgress);
+        }
+
+        deposit(&env, &config, &host, stake);
+        let now = env.ledger().sequence();
+        let mut players = Vec::new(&env);
+        players.push_back(host.clone());
+        let pot = CoopPot {
+            host,
+            size,
+            difficulty,
+            stake,
+            players,
+            opened_at: now,
+            started_at: 0,
+            expires_at: now + EXPEDITION_TTL,
+        };
+        storage::set_coop_pot(&env, &pot, true);
+        Ok(pot)
+    }
+
+    /// Un compañero pone su parte. Con el último aporte arranca la partida.
+    pub fn pot_join(env: Env, player: Address, host: Address) -> Result<CoopPot, Error> {
+        player.require_auth();
+        storage::extend_instance(&env);
+
+        let mut pot = storage::get_coop_pot(&env, &host).ok_or(Error::NotInPot)?;
+        if pot.started() || pot.players.contains(&player) {
+            return Err(Error::PotFull);
+        }
+        let config = storage::get_config(&env);
+        deposit(&env, &config, &player, pot.stake);
+        pot.players.push_back(player);
+        if pot.players.len() == pot.size {
+            pot.started_at = env.ledger().sequence();
+            let mut stats = storage::get_coop_stats(&env);
+            stats.runs += 1;
+            storage::set_coop_stats(&env, &stats);
+        }
+        storage::set_coop_pot(&env, &pot, false);
+        Ok(pot)
+    }
+
+    /// Antes de arrancar, un compañero se baja y recupera su aporte.
+    pub fn pot_leave(env: Env, player: Address, host: Address) -> Result<CoopPot, Error> {
+        player.require_auth();
+        storage::extend_instance(&env);
+
+        let mut pot = storage::get_coop_pot(&env, &host).ok_or(Error::NotInPot)?;
+        if pot.started() {
+            return Err(Error::PotStarted);
+        }
+        if player == host {
+            return Err(Error::NotInPot);
+        }
+        let i = pot.players.first_index_of(&player).ok_or(Error::NotInPot)?;
+        pot.players.remove(i);
+        refund(&env, &player, pot.stake);
+        storage::set_coop_pot(&env, &pot, false);
+        Ok(pot)
+    }
+
+    /// Antes de arrancar, el anfitrión cancela y se les devuelve a todos.
+    pub fn pot_cancel(env: Env, host: Address) -> Result<(), Error> {
+        host.require_auth();
+        storage::extend_instance(&env);
+
+        let pot = storage::get_coop_pot(&env, &host).ok_or(Error::NotInPot)?;
+        if pot.started() {
+            return Err(Error::PotStarted);
+        }
+        for p in pot.players.iter() {
+            refund(&env, &p, pot.stake);
+        }
+        storage::remove_coop_pot(&env, &host);
+        Ok(())
+    }
+
+    /// Reparte el fondo al final de la partida. Lo puede pedir cualquiera del
+    /// equipo y todos cobran lo mismo: `aporte × coop_multiplier_bps`, con
+    /// el total limitado a la mitad del pozo.
+    pub fn pot_settle(
+        env: Env,
+        caller: Address,
+        host: Address,
+        rounds: u32,
+        scared: u32,
+    ) -> Result<PotResult, Error> {
+        caller.require_auth();
+        storage::extend_instance(&env);
+
+        let pot = storage::get_coop_pot(&env, &host).ok_or(Error::NotInPot)?;
+        if !pot.players.contains(&caller) {
+            return Err(Error::NotInPot);
+        }
+        if !pot.started() {
+            return Err(Error::PotNotStarted);
+        }
+        if rounds > MAX_ROUNDS {
+            return Err(Error::InvalidRounds);
+        }
+        let now = env.ledger().sequence();
+        if rounds * MIN_LEDGERS_PER_ROUND > now - pot.started_at {
+            return Err(Error::TooFast);
+        }
+        storage::remove_coop_pot(&env, &host);
+
+        let config = storage::get_config(&env);
+        let token = token::Client::new(&env, &config.token);
+        let contract = env.current_contract_address();
+        let n = pot.players.len() as i128;
+
+        let multiplier = coop_multiplier_bps(rounds, pot.size, pot.difficulty);
+        let full = pot.stake * multiplier as i128 / BPS;
+        let cap = token.balance(&contract) * MAX_POOL_SHARE_BPS / BPS / n;
+        let capped = full > cap;
+        let each = if capped { cap } else { full };
+
+        for p in pot.players.iter() {
+            if each > 0 {
+                token.transfer(&contract, &p, &each);
+            }
+            let mut stats = storage::get_player(&env, &p);
+            stats.total_won += each;
+            storage::set_player(&env, &p, &stats);
+        }
+        let mut global = storage::get_global(&env);
+        global.total_paid_out += each * n;
+        storage::set_global(&env, &global);
+
+        let mut stats = storage::get_coop_stats(&env);
+        stats.finished += 1;
+        storage::set_coop_stats(&env, &stats);
+
+        let rank = if rounds == 0 {
+            0
+        } else {
+            let mut mates = pot.players.clone();
+            mates.remove(0);
+            let entry = CoopEntry {
+                host,
+                mates,
+                rounds,
+                scared,
+                ledger: now,
+            };
+            update_coop_board(&env, pot.size, pot.difficulty, entry)
+        };
+
+        Ok(PotResult {
+            rounds,
+            multiplier_bps: multiplier,
+            each,
+            capped,
+            rank,
+        })
+    }
+
+    pub fn get_pot(env: Env, host: Address) -> Option<CoopPot> {
+        storage::get_coop_pot(&env, &host)
+    }
+
+    /// Multiplicador cooperativo sin cobrar nada (para la interfaz).
+    pub fn pot_preview(_env: Env, rounds: u32, size: u32, difficulty: u32) -> u32 {
+        coop_multiplier_bps(rounds, size, difficulty)
+    }
+
     // ------------------------------------------------------------ lectura
 
     pub fn config(env: Env) -> Config {
@@ -376,6 +581,44 @@ pub fn multiplier_bps(rounds: u32, tamales: u32) -> u32 {
     let r = rounds - 2;
     let base = 1_000 * r + 50 * r * r;
     base * (10_000 + TAMAL_BONUS_BPS * tamales) / 10_000
+}
+
+/// Multiplicador de cada jugador en un fondo cooperativo: el de solitario
+/// (sin tamales) × bono de dificultad × ajuste por tamaño de equipo.
+///
+/// Se recupera el aporte en la ronda 10 en normal (dúo), en la 8 en difícil
+/// y en la 7 en pesadilla.
+pub fn coop_multiplier_bps(rounds: u32, size: u32, difficulty: u32) -> u32 {
+    if !(MIN_TEAM..=MAX_TEAM).contains(&size) || difficulty >= DIFFICULTIES {
+        return 0;
+    }
+    let base = multiplier_bps(rounds, 0) as u64;
+    let d = DIFFICULTY_BPS[difficulty as usize] as u64;
+    let t = TEAM_BPS[(size - MIN_TEAM) as usize] as u64;
+    (base * d / 10_000 * t / 10_000) as u32
+}
+
+fn deposit(env: &Env, config: &Config, player: &Address, stake: i128) {
+    let token = token::Client::new(env, &config.token);
+    token.transfer(player, &env.current_contract_address(), &stake);
+    let mut stats = storage::get_player(env, player);
+    stats.total_paid += stake;
+    storage::set_player(env, player, &stats);
+    let mut global = storage::get_global(env);
+    global.total_collected += stake;
+    storage::set_global(env, &global);
+}
+
+fn refund(env: &Env, player: &Address, stake: i128) {
+    let config = storage::get_config(env);
+    let token = token::Client::new(env, &config.token);
+    token.transfer(&env.current_contract_address(), player, &stake);
+    let mut stats = storage::get_player(env, player);
+    stats.total_paid -= stake;
+    storage::set_player(env, player, &stats);
+    let mut global = storage::get_global(env);
+    global.total_collected -= stake;
+    storage::set_global(env, &global);
 }
 
 /// Top `BOARD_SIZE` por rondas (desempate: mayor premio). Un lugar por jugador.
