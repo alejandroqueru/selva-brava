@@ -42,6 +42,8 @@ import { Hud } from './components/Hud'
 import { UpgradeModal } from './components/UpgradeModal'
 import { GameOver } from './components/GameOver'
 import { Coop } from './coop/Coop'
+import { MusicToggle } from './components/MusicToggle'
+import { music } from './music'
 
 const urlRoom = new URLSearchParams(location.search).get('sala')
 if (urlRoom) history.replaceState(null, '', location.pathname)
@@ -214,6 +216,8 @@ export default function App() {
     }
   }, [gameKey])
 
+  useEffect(() => music.setTrack(mode || coopPlaying ? 'game' : 'menu'), [mode, coopPlaying])
+
   const hudRef = useRef<HudState | null>(null)
   hudRef.current = hud
 
@@ -332,38 +336,41 @@ export default function App() {
         >
           🌿 <span>SELVA BRAVA</span>
         </button>
-        {address ? (
-          <div className="pill">
-            <span className="pill__avatar">
-              <SpriteIcon name="player" scale={2} />
-            </span>
-            <a className="pill__name mono" href={`${EXPLORER}/${address.startsWith('C') ? 'contract' : 'account'}/${address}`} target="_blank" rel="noreferrer">
-              {isPasskey ? '🔑' : '🟢'} {short(address)}
-            </a>
-            {balance !== null && (
-              <span className="pill__stat" title="Saldo en Testnet">
-                <SpriteIcon name="tamal" scale={1} /> {fmtXlm(balance / STROOPS)} XLM
+        <div className="topbar__right">
+          <MusicToggle />
+          {address ? (
+            <div className="pill">
+              <span className="pill__avatar">
+                <SpriteIcon name="player" scale={2} />
               </span>
-            )}
-            {player && (
-              <span className="pill__stat" title="Tu mejor ronda">
-                🏆 {player.best_rounds}
-              </span>
-            )}
-            {isPasskey && !mode && (
-              <button className="chip chip--green" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
-                ➕ XLM
+              <a className="pill__name mono" href={`${EXPLORER}/${address.startsWith('C') ? 'contract' : 'account'}/${address}`} target="_blank" rel="noreferrer">
+                {isPasskey ? '🔑' : '🟢'} {short(address)}
+              </a>
+              {balance !== null && (
+                <span className="pill__stat" title="Saldo en Testnet">
+                  <SpriteIcon name="tamal" scale={1} /> {fmtXlm(balance / STROOPS)} XLM
+                </span>
+              )}
+              {player && (
+                <span className="pill__stat" title="Tu mejor ronda">
+                  🏆 {player.best_rounds}
+                </span>
+              )}
+              {isPasskey && !mode && (
+                <button className="chip chip--green" onClick={topUp} disabled={!!busy} title="Cargar XLM de Testnet">
+                  ➕ XLM
+                </button>
+              )}
+              <button className="chip chip--dark" onClick={disconnect}>
+                Salir
               </button>
-            )}
-            <button className="chip chip--dark" onClick={disconnect}>
-              Salir
+            </div>
+          ) : (
+            <button className="chip chip--gold" onClick={() => setShowConnect(true)}>
+              🔌 Conectar wallet
             </button>
-          </div>
-        ) : (
-          <button className="chip chip--gold" onClick={() => setShowConnect(true)}>
-            🔌 Conectar wallet
-          </button>
-        )}
+          )}
+        </div>
       </header>
       {warning && <p className="error">⚠️ {warning}</p>}
 

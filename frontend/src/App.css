@@ -473,6 +473,29 @@
   background: #1a1a1a;
 }
 
+.chip--music {
+  background: #4a2a6e;
+}
+
+.chip--off {
+  background: #3a3a3a;
+  color: #b9b9b9;
+}
+
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 560px) {
+  .chip--music span {
+    display: none;
+  }
+}
+
 .topbar {
   display: flex;
   justify-content: space-between;

@@ -18,7 +18,7 @@ Survivor en pixel art 2D ambientado en un potrero en medio de la selva tica. Los
 
 1. **Creá tu wallet con un passkey** 🔑: escribí tu nombre, tocá **Crear wallet con passkey** y confirmá con tu huella, Face ID o PIN. En un solo paso se crea una **smart wallet** en Testnet y se le cargan 100 XLM de prueba. Sin extensiones ni frases semilla. *(También podés usar Freighter, xBull, Lobstr, Albedo, Hana… con **Usar Freighter u otra wallet**.)*
 2. **Pagá la entrada (1 XLM)**. El contrato abre tu **expedición** y genera una **semilla aleatoria on-chain** que decide el mapa, las oleadas de animales y las comidas.
-3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Pantalla completa: botón **⛶ Expandir** o tecla `F`. Tus armas atacan solas:
+3. **Sobreviví.** Moverte: `WASD` o flechas (en el celular, arrastrá el dedo). Pausa: `P` o `Esc`. Pantalla completa: botón **⛶ Expandir** o tecla `F`. Música: botón **🔊 Música** arriba o tecla `M` para apagarla o prenderla. Tus armas atacan solas:
    - 🗡️ **Machete**: machetazo automático al animal más cercano.
    - **Honda de jocotes**: dispara jocotes al más cercano.
    - 🧨 **Bombetas** y 🌶️ **aura de chile**: se desbloquean como mejoras.
@@ -188,6 +188,7 @@ frontend/src
 ├── game/         # motor survivor: sprites pixel art, mundo, fauna, comidas, armas
 ├── components/   # lobby, HUD, mejoras, fin de partida
 ├── coop/         # hub cooperativo, salas P2P (Trystero) y partida en equipo
+├── music.ts      # música de fondo original generada con Web Audio (marimba y chiptune)
 ├── stellar.ts    # Soroban RPC, envío de transacciones y firma con passkey
 ├── passkey.ts    # Passkey Kit: crear, conectar y firmar con la smart wallet
 └── wallet.ts     # Stellar Wallets Kit
