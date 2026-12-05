@@ -1734,10 +1734,15 @@ export class Game {
     }
 
     if (this.joy) {
+      // el canvas puede estar recortado (cover) o con franjas (contain)
       const rect = this.canvas.getBoundingClientRect()
-      const k = VIEW_W / rect.width
-      const ox = (this.joy.ox - rect.left) * k
-      const oy = (this.joy.oy - rect.top) * k
+      const fit = getComputedStyle(this.canvas).objectFit
+      const fitW = rect.width / VIEW_W
+      const fitH = rect.height / VIEW_H
+      const scale = fit === 'cover' ? Math.max(fitW, fitH) : Math.min(fitW, fitH)
+      const k = 1 / scale
+      const ox = (this.joy.ox - rect.left - (rect.width - VIEW_W * scale) / 2) * k
+      const oy = (this.joy.oy - rect.top - (rect.height - VIEW_H * scale) / 2) * k
       ctx.strokeStyle = 'rgba(255,255,255,0.4)'
       ctx.beginPath()
       ctx.arc(ox, oy, 18, 0, Math.PI * 2)

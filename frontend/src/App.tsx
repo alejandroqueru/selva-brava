@@ -43,6 +43,7 @@ import { UpgradeModal } from './components/UpgradeModal'
 import { GameOver } from './components/GameOver'
 import { Coop } from './coop/Coop'
 import { MusicToggle } from './components/MusicToggle'
+import { useFullscreen } from './components/useFullscreen'
 import { music } from './music'
 
 const urlRoom = new URLSearchParams(location.search).get('sala')
@@ -83,8 +84,6 @@ export default function App() {
   const [summary, setSummary] = useState<GameSummary | null>(null)
   const [claimed, setClaimed] = useState<{ result: ClaimResult; hash: string } | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const stageRef = useRef<HTMLElement>(null)
-  const [expanded, setExpanded] = useState(false)
   const gameRef = useRef<Game | null>(null)
 
   const refreshPublic = useCallback(async () => {
@@ -218,34 +217,10 @@ export default function App() {
 
   useEffect(() => music.setTrack(mode || coopPlaying ? 'game' : 'menu'), [mode, coopPlaying])
 
+  const { expanded, toggle: toggleExpanded } = useFullscreen(mode ? gameKey : null, canvasRef)
+
   const hudRef = useRef<HudState | null>(null)
   hudRef.current = hud
-
-  async function toggleExpanded() {
-    if (expanded) {
-      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
-      setExpanded(false)
-    } else {
-      setExpanded(true)
-      await stageRef.current?.requestFullscreen?.().catch(() => {})
-    }
-    canvasRef.current?.focus()
-  }
-
-  useEffect(() => {
-    const onChange = () => {
-      if (!document.fullscreenElement) setExpanded(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'f' && mode) toggleExpanded()
-    }
-    document.addEventListener('fullscreenchange', onChange)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('fullscreenchange', onChange)
-      window.removeEventListener('keydown', onKey)
-    }
-  })
 
   function pick(id: UpgradeId) {
     setUpgrade(null)
@@ -298,8 +273,6 @@ export default function App() {
   }
 
   function backToLobby() {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    setExpanded(false)
     setMode(null)
     setSummary(null)
     setClaimed(null)
@@ -409,7 +382,7 @@ export default function App() {
           onCoop={() => setCoop(true)}
         />
       ) : (
-        <section ref={stageRef} className={`stage ${expanded ? 'stage--expanded' : ''}`}>
+        <section className={`stage ${expanded ? 'stage--expanded' : ''}`}>
           {hud && (
             <Hud
               hud={hud}

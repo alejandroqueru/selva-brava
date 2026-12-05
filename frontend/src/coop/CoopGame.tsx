@@ -5,6 +5,7 @@ import { FOODS } from '../game/data'
 import { coopFinish, getLatestLedger, getPot, potSettle } from '../stellar'
 import { MIN_LEDGERS_PER_ROUND, STROOPS, coopMultiplierBps, fmtXlm } from '../config'
 import { UpgradeModal } from '../components/UpgradeModal'
+import { useFullscreen } from '../components/useFullscreen'
 import { SpriteIcon } from '../components/SpriteIcon'
 import { DIFFICULTY_NAMES, TEAM_NAMES, type Difficulty, type Member, type Payout, type RoomNet } from './net'
 
@@ -31,13 +32,12 @@ interface Props {
 
 export function CoopGame(p: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const stageRef = useRef<HTMLElement>(null)
   const gameRef = useRef<Game | null>(null)
   const [hud, setHud] = useState<HudState | null>(null)
   const [upgrade, setUpgrade] = useState<{ choices: UpgradeDef[]; levels: Record<UpgradeId, number> } | null>(null)
   const [summary, setSummary] = useState<GameSummary | null>(null)
   const [hostGone, setHostGone] = useState(false)
-  const [expanded, setExpanded] = useState(false)
+  const { expanded, toggle: toggleExpanded, exitFullscreen } = useFullscreen(p.seed, canvasRef)
   const [busy, setBusy] = useState<string | null>(null)
   const [result, setResult] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -92,36 +92,6 @@ export function CoopGame(p: Props) {
       gameRef.current = null
     }
   }, [])
-
-  async function toggleExpanded() {
-    if (expanded) {
-      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
-      setExpanded(false)
-    } else {
-      setExpanded(true)
-      await stageRef.current?.requestFullscreen?.().catch(() => {})
-    }
-    canvasRef.current?.focus()
-  }
-
-  useEffect(() => {
-    const onChange = () => {
-      if (!document.fullscreenElement) setExpanded(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'f' && !(e.target instanceof HTMLInputElement)) toggleExpanded()
-    }
-    document.addEventListener('fullscreenchange', onChange)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('fullscreenchange', onChange)
-      window.removeEventListener('keydown', onKey)
-    }
-  })
-
-  function exitFullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-  }
 
   async function register() {
     if (!summary || !p.address) return
@@ -215,7 +185,7 @@ export function CoopGame(p: Props) {
   const hpPct = hud ? (hud.hp / hud.maxHp) * 100 : 100
 
   return (
-    <section ref={stageRef} className={`stage ${expanded ? 'stage--expanded' : ''}`}>
+    <section className={`stage ${expanded ? 'stage--expanded' : ''}`}>
       {hud && (
         <div className="hud">
           <div className="hud__row">

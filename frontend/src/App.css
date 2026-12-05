@@ -216,21 +216,73 @@
   object-fit: contain;
 }
 
+/* Pantalla completa sin bordes: el juego ocupa toda la ventana y el HUD y
+   los botones flotan encima. */
 .stage--expanded {
   position: fixed;
   inset: 0;
   z-index: 100;
   background: #050b06;
-  padding: 0.5rem;
+  padding: 0;
+  gap: 0;
 }
 
 .stage--expanded .screen {
-  flex: 1 1 0;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   width: 100%;
+  min-width: 0;
   aspect-ratio: auto;
   border: none;
   box-shadow: none;
+}
+
+/* Llena la pantalla recortando un poco los lados en vez de dejar franjas
+   negras. En celular vertical se ve entero (recortaría demasiado). */
+.stage--expanded .game-canvas {
+  object-fit: cover;
+}
+
+@media (max-aspect-ratio: 4/3) {
+  .stage--expanded .game-canvas {
+    object-fit: contain;
+  }
+}
+
+.stage--expanded .hud,
+.stage--expanded .stage__foot {
+  position: absolute;
+  left: 0.6rem;
+  right: 0.6rem;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.stage--expanded .hud {
+  top: 0.6rem;
+}
+
+.stage--expanded .stage__foot {
+  bottom: 0.6rem;
+  text-shadow: 2px 2px 0 #000;
+}
+
+.stage--expanded .hud button,
+.stage--expanded .hud a,
+.stage--expanded .stage__foot button {
+  pointer-events: auto;
+}
+
+.stage--expanded .stage__foot .btn {
+  opacity: 0.75;
+}
+
+.stage--expanded .stage__foot .btn:hover {
+  opacity: 1;
+}
+
+.stage--expanded .overlay {
+  z-index: 3;
 }
 
 .stage__foot {
